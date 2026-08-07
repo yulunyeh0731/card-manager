@@ -30,7 +30,7 @@
 
   header{ background:var(--primary); color:#fff; padding:calc(env(safe-area-inset-top) + 20px) 20px 20px; border-radius:0 0 18px 18px; }
   header .bar{ display:flex; align-items:baseline; gap:10px; margin-bottom:2px; }
-  header .back{ background:none; border:none; color:#fff; font-size:22px; padding:0 2px 0 0; cursor:pointer; line-height:1; align-self:center; }
+  header .back{ background:none; border:none; color:#fff; font-size:14px; padding:6px 12px 6px 0; margin:-6px 0 -6px 0; cursor:pointer; line-height:1; align-self:center; opacity:.9; }
   header .h-label{ font-size:12px; opacity:.65; }
   header .h-month{ margin-left:auto; font-size:12px; opacity:.55; }
   header .h-total{ font-size:32px; font-weight:500; line-height:1.15; margin-bottom:12px; }
@@ -98,8 +98,8 @@
 
 <script>
 // ===== 部署後要填的兩個值 =====
-const API_URL = "https://script.google.com/macros/s/AKfycby0g9KnyTNWDtEq3jjSK4LnmS9G3W5_PDfHUoPPd-e1JRdywbiXJckztFnj9PPxym_3qA/exec";
-const API_TOKEN = "k7Qm2xR9vLp4Zt6Nw8Ha";
+const API_URL = "PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL";
+const API_TOKEN = "PASTE_YOUR_API_TOKEN";
 // ==============================
 
 const BANK_COLORS = {
@@ -277,19 +277,29 @@ function buildSpark(months, totals){
     </div>`;
 }
 
+function detailStatusText(st){
+  if (st.unpaid.length > 0) return st.unpaid.length + ' 筆未繳';
+  if (st.active.length === 0) return '尚未填寫';
+  return '已結清';
+}
+
 function renderDetail(){
   const month = view.month;
   const st = monthStats(month);
   headerEl.innerHTML = `
     <div class="bar">
-      <button class="back" id="backBtn">‹</button>
+      <button class="back" id="backBtn">‹ 返回</button>
       <span class="h-label">${monthFull(month)} 合計</span>
-      <span class="h-month">${st.unpaid.length === 0 ? '已結清' : st.unpaid.length + ' 筆未繳'}</span>
+      <span class="h-month">${detailStatusText(st)}</span>
     </div>
-    <div class="h-total num" style="margin-left:26px;">${fmt(st.total) ?? '$0'}</div>`;
+    <div class="h-total num" style="margin-left:52px;">${fmt(st.total) ?? '$0'}</div>`;
   headerEl.onclick = null;
   headerEl.style.cursor = 'default';
-  document.getElementById('backBtn').onclick = () => { view = { name:'home' }; render(); };
+  document.getElementById('backBtn').onclick = function(e){
+    e.stopPropagation();
+    view = { name:'home' };
+    render();
+  };
 
   mainEl.innerHTML = st.list.map((it,i) => cardHtml(month, it, i)).join('');
 
