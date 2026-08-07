@@ -64,6 +64,41 @@
   .spark-labels span{ flex:1; text-align:center; font-size:11px; color:var(--ink-soft); }
   .spark-labels span.now{ color:var(--accent-deep); font-weight:600; }
 
+  .cal-grid{ display:grid; grid-template-columns:repeat(7,1fr); gap:4px; margin-bottom:22px; }
+  .cal-h{ text-align:center; font-size:11px; color:var(--ink-soft); padding-bottom:6px; }
+  .cal-d{ aspect-ratio:1; display:flex; align-items:center; justify-content:center; font-size:14px; color:var(--ink); border-radius:50%; }
+  .cal-d.out{ color:transparent; }
+  .cal-d.today{ box-shadow:inset 0 0 0 2px var(--primary); font-weight:600; }
+  .cal-d.mark{ color:#fff; font-weight:600; }
+  .cal-d.mark.today{ box-shadow:inset 0 0 0 2px var(--ink), 0 0 0 2px var(--bg); }
+  .cal-row{ display:flex; align-items:center; gap:10px; padding:11px 4px; border-bottom:1px solid var(--line); }
+  .cal-row .cr-day{ width:34px; height:34px; border-radius:50%; display:flex; align-items:center; justify-content:center; color:#fff; font-size:14px; font-weight:600; flex-shrink:0; }
+  .cal-row .cr-name{ flex:1; font-size:15px; color:var(--ink); }
+  .cal-row .cr-when{ font-size:12px; color:var(--ink-soft); }
+  .cal-row.passed{ opacity:.45; }
+  .tools{ display:flex; gap:8px; margin:0 0 22px; }
+  .tools button{ flex:1; background:var(--paper); border:1px solid var(--line); border-radius:11px; padding:12px 10px; font-family:inherit; font-size:13px; color:var(--ink); cursor:pointer; text-align:left; }
+  .tools button span{ display:block; font-size:11px; color:var(--ink-soft); margin-top:2px; }
+
+  .modal-bg{ position:fixed; inset:0; background:rgba(20,26,36,.45); display:flex; align-items:flex-end; justify-content:center; z-index:100; }
+  .modal{ background:var(--paper); width:100%; max-width:520px; border-radius:18px 18px 0 0; padding:20px 18px calc(env(safe-area-inset-bottom) + 20px); }
+  .modal h3{ margin:0 0 4px; font-size:16px; font-weight:500; color:var(--ink); }
+  .modal .sub{ font-size:12px; color:var(--ink-soft); margin-bottom:14px; line-height:1.6; }
+  .modal label{ display:block; font-size:12px; color:var(--ink-soft); margin:10px 0 5px; }
+  .modal input{ width:100%; font-size:16px; padding:10px 12px; border:1px solid var(--line); border-radius:9px; background:var(--bg); color:var(--ink); font-family:inherit; }
+  .modal .acts{ display:flex; gap:8px; margin-top:16px; }
+  .modal .acts button{ flex:1; padding:12px; border-radius:10px; font-size:14px; }
+  .btn-solid{ background:var(--primary); color:#fff; border:none; }
+  .btn-line{ background:var(--paper); color:var(--ink-soft); border:1px solid var(--line); }
+  .modal select{ width:100%; font-size:15px; padding:10px 12px; border:1px solid var(--line); border-radius:9px; background:var(--bg); color:var(--ink); font-family:inherit; }
+  .modal .cards{ max-height:190px; overflow-y:auto; border:1px solid var(--line); border-radius:9px; padding:4px; margin-top:5px; }
+  .modal .cards .ci{ display:flex; align-items:center; gap:9px; padding:7px 8px; font-size:14px; color:var(--ink); cursor:pointer; border-radius:6px; }
+  .modal .cards .ci:active{ background:var(--tint); }
+  .modal .cards .ci input{ width:auto; margin:0; flex-shrink:0; }
+  .modal .cards .ci .bk{ margin-left:auto; font-size:11px; color:var(--ink-soft); }
+  .modal .selall{ background:none; border:none; font-family:inherit; font-size:12px; color:var(--accent-deep); cursor:pointer; padding:2px 0; float:right; }
+  .modal .warn{ font-size:11px; color:var(--accent-deep); background:var(--pending-bg); padding:8px 10px; border-radius:8px; margin-top:12px; line-height:1.6; }
+
   .section-head{ display:flex; align-items:baseline; justify-content:space-between; margin:2px 4px 8px; }
   .link-btn{ background:none; border:none; font-family:inherit; font-size:12px; color:var(--accent-deep); cursor:pointer; padding:2px 0; font-weight:500; }
   .yb-row{ display:flex; align-items:center; gap:10px; padding:9px 4px; }
@@ -235,8 +270,173 @@ async function loadData(){
 function render(){
   if (view.name === 'home') renderHome();
   else if (view.name === 'yearStats') renderYearStats();
+  else if (view.name === 'calendar') renderCalendar();
   else renderDetail();
   window.scrollTo(0,0);
+}
+
+function renderCalendar(){
+  const today = new Date();
+  const y = today.getFullYear(), m = today.getMonth(), d = today.getDate();
+  const firstDow = new Date(y, m, 1).getDay();
+  const daysIn = new Date(y, m+1, 0).getDate();
+
+  const byDay = {};
+  (DATA.banks||[]).forEach((b,i) => {
+    (byDay[b.billDay] = byDay[b.billDay] || []).push({ name:b.name, color:bankColor(b.name,i) });
+  });
+
+  const dayKeys = Object.keys(byDay).map(Number).sort((a,b)=>a-b);
+  headerEl.innerHTML = `
+    <div class="bar" style="margin-bottom:0">
+      <button class="back" id="backBtn">‹ 返回</button>
+      <span class="h-label" style="font-size:15px; opacity:1;">${y} 年 ${m+1} 月 結帳日</span>
+    </div>`;
+  headerEl.onclick = null;
+  headerEl.style.cursor = 'default';
+  document.getElementById('backBtn').onclick = function(e){
+    e.stopPropagation(); view = { name:'home' }; render();
+  };
+
+  const heads = ['日','一','二','三','四','五','六'].map(x=>`<div class="cal-h">${x}</div>`).join('');
+  let cells = '';
+  for (let i=0;i<firstDow;i++) cells += `<div class="cal-d out">.</div>`;
+  for (let day=1; day<=daysIn; day++){
+    const list = byDay[day];
+    const isToday = day === d;
+    if (list && list.length){
+      const c = list[0].color;
+      cells += `<div class="cal-d mark${isToday?' today':''}" style="background:${c}">${day}</div>`;
+    } else {
+      cells += `<div class="cal-d${isToday?' today':''}">${day}</div>`;
+    }
+  }
+
+  const rows = dayKeys.map(day => {
+    const b = byDay[day][0];
+    const passed = day < d;
+    const diff = day - d;
+    const when = diff === 0 ? '就是今天' : (passed ? '本月已過' : diff + ' 天後');
+    return `<div class="cal-row${passed?' passed':''}">
+        <div class="cr-day" style="background:${b.color}">${day}</div>
+        <div class="cr-name">${b.name}</div>
+        <div class="cr-when">${when}</div>
+      </div>`;
+  }).join('');
+
+  mainEl.innerHTML = `<div class="cal-grid">${heads}${cells}</div>
+    <div class="section-label">依日期排序</div>${rows}`;
+}
+
+function openRewardModal(){
+  const cards = DATA.cards || [];
+  if (!cards.length){
+    toast('讀不到卡片清單，請確認試算表分頁與 API 已更新');
+    return;
+  }
+
+  const cardRows = cards.map((c,i) =>
+    `<label class="ci"><input type="checkbox" class="cchk" data-i="${i}" checked>${c.name}<span class="bk">${c.bank}</span></label>`
+  ).join('');
+
+  const wrap = document.createElement('div');
+  wrap.className = 'modal-bg';
+  wrap.innerHTML = `<div class="modal" id="rwModal">
+      <h3>回饋查詢</h3>
+      <div class="sub">產生一段提示詞，複製後貼到 Gemini 等 AI 詢問哪張卡最划算。</div>
+
+      <label>在哪裡消費（通路、店家或類別）</label>
+      <input id="rwWhere" placeholder="例如：蝦皮、全聯、加油、日本實體店">
+
+      <label>大約金額（可留空）</label>
+      <input id="rwAmt" type="number" inputmode="numeric" placeholder="例如：3000">
+
+      <label>付款方式</label>
+      <select id="rwPay">
+        <option value="不限，請一併比較">不限（請 AI 一併比較）</option>
+        <option value="實體卡或手機感應支付（Apple Pay 等）">實體卡 / Apple Pay</option>
+        <option value="綁定 LINE Pay">LINE Pay</option>
+        <option value="綁定街口支付">街口支付</option>
+        <option value="綁定全支付或其他行動支付">其他行動支付</option>
+      </select>
+
+      <label>消費地區</label>
+      <select id="rwArea">
+        <option value="國內（台灣）">國內</option>
+        <option value="國外">國外</option>
+      </select>
+
+      <label>要比較的卡片<button class="selall" id="rwToggleAll">全部取消</button></label>
+      <div class="cards">${cardRows}</div>
+
+      <div class="acts">
+        <button class="btn-line" id="rwCancel">取消</button>
+        <button class="btn-solid" id="rwCopy">複製提示詞</button>
+      </div>
+      <div class="warn">AI 查到的優惠可能已過期或漏掉排除條款，實際刷卡前建議到銀行官網確認一次。</div>
+    </div>`;
+  document.body.appendChild(wrap);
+
+  wrap.onclick = (e) => { if (e.target === wrap) wrap.remove(); };
+  document.getElementById('rwCancel').onclick = () => wrap.remove();
+
+  const toggleAll = document.getElementById('rwToggleAll');
+  toggleAll.onclick = () => {
+    const boxes = wrap.querySelectorAll('.cchk');
+    const anyChecked = [...boxes].some(b => b.checked);
+    boxes.forEach(b => b.checked = !anyChecked);
+    toggleAll.textContent = anyChecked ? '全部勾選' : '全部取消';
+  };
+
+  document.getElementById('rwCopy').onclick = async () => {
+    const picked = [...wrap.querySelectorAll('.cchk')].filter(b=>b.checked).map(b => cards[parseInt(b.dataset.i)]);
+    if (!picked.length){ toast('請至少勾選一張卡'); return; }
+
+    const where = document.getElementById('rwWhere').value.trim() || '（未指定）';
+    const amt = document.getElementById('rwAmt').value.trim();
+    const pay = document.getElementById('rwPay').value;
+    const area = document.getElementById('rwArea').value;
+    const now = new Date();
+    const ym = now.getFullYear() + ' 年 ' + (now.getMonth()+1) + ' 月';
+
+    const cardBlock = picked.map(c =>
+      `【${c.name}】（${c.bank}）\n　我已知的回饋：${c.reward || '未記錄'}\n　我已知的條件：${c.note || '無'}`
+    ).join('\n\n');
+
+    const prompt =
+`我在台灣，想知道以下這筆消費該刷哪張卡最划算。請以 ${ym} 的最新資訊回答。
+
+【消費情境】
+・通路／店家：${where}
+・消費地區：${area}
+・付款方式：${pay}
+・預估金額：${amt ? 'NT$' + Number(amt).toLocaleString('en-US') : '未指定'}
+
+【我持有的卡片與已知規則】
+${cardBlock}
+
+【請回答】
+1. 針對這筆消費，上述卡片各自實際可拿多少回饋率與回饋金額，由高到低排序
+2. 我上面記錄的規則是否有過期或錯誤，請直接指出並更正
+3. 現在是否有我沒記錄到的加碼活動（含需登錄、限量、指定支付方式者）
+4. 最划算的那張卡有沒有回饋上限、排除條款或必須事先完成的設定
+5. 相關活動的截止日期
+
+請附上你查到的資料來源連結與查詢日期。若某張卡查不到現行資料，請直接說明查不到，不要推測或沿用舊活動內容。`;
+
+    try{
+      await navigator.clipboard.writeText(prompt);
+      toast('提示詞已複製，開 Gemini 貼上即可');
+      wrap.remove();
+    }catch(e){
+      toast('無法自動複製，請手動選取下方文字');
+      const ta = document.createElement('textarea');
+      ta.value = prompt;
+      ta.style.cssText = 'width:100%;height:140px;margin-top:10px;font-size:12px';
+      document.getElementById('rwModal').appendChild(ta);
+      ta.select();
+    }
+  };
 }
 
 function nextBillingHtml(){
@@ -258,10 +458,10 @@ function nextBillingHtml(){
   if (!best) return '';
   const label = best.diff === 0 ? '就是今天' : best.diff + ' 天後';
   const mo = best.nextMonth ? (today.getMonth()+2 > 12 ? 1 : today.getMonth()+2) : today.getMonth()+1;
-  return `<div class="h-next">
+  return `<div class="h-next" id="nextBillRow">
       <span class="dot" style="background:${bankColor(best.bank, best.idx)}"></span>
       <span>下一個結帳日 · ${best.bank} ${mo}/${best.billDay}</span>
-      <span class="days">${label}</span>
+      <span class="days">${label} ›</span>
     </div>`;
 }
 
@@ -343,11 +543,21 @@ function renderHome(){
   }).join('');
 
   const curYear = (cur || '').split('-')[0];
-  mainEl.innerHTML = (sparkHtml ? `<div class="section-label">近六個月</div>` + sparkHtml : '')
+  mainEl.innerHTML = `<div class="tools">
+      <button id="calBtn">結帳日曆<span>看本月各卡結帳日</span></button>
+      <button id="rewardBtn">回饋查詢<span>產生 AI 提問內容</span></button>
+    </div>`
+    + (sparkHtml ? `<div class="section-label">近六個月</div>` + sparkHtml : '')
     + `<div class="section-head"><span class="section-label" style="margin:0">歷史紀錄</span>
          <button class="link-btn" id="yearStatsBtn">${curYear} 年度統計 ›</button></div>` + yearsHtml;
   const ysb = document.getElementById('yearStatsBtn');
   if (ysb) ysb.onclick = () => { view = { name:'yearStats', year: curYear }; render(); };
+  const rwb = document.getElementById('rewardBtn');
+  if (rwb) rwb.onclick = openRewardModal;
+  const cb = document.getElementById('calBtn');
+  if (cb) cb.onclick = () => { view = { name:'calendar' }; render(); };
+  const nbr = document.getElementById('nextBillRow');
+  if (nbr) nbr.onclick = function(e){ e.stopPropagation(); view = { name:'calendar' }; render(); };
 
   mainEl.querySelectorAll('.year-row').forEach(el=>{
     el.onclick = () => {
