@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>信用卡管家</title>
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="信用卡管家">
+<meta name="theme-color" content="#223A5E">
+<link rel="manifest" href="manifest.json">
+<style>
+  :root{
+    --bg:#F5F3F0; --paper:#FFFFFF; --ink:#16233A; --ink-soft:#6E6A64;
+    --primary:#223A5E; --primary-deep:#16233A; --tint:#E8E4DD;
+    --accent:#B08050; --accent-deep:#8A6238; --pending-bg:#F3E7D8;
+    --line:#E0DAD2; --stamp:#B23A2E;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; padding:0; }
+  body{
+    background:var(--bg); color:var(--ink);
+    font-family:-apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Segoe UI", sans-serif;
+    -webkit-font-smoothing:antialiased;
+    padding-bottom:env(safe-area-inset-bottom);
+  }
+  .num{ font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .wrap{ max-width:520px; margin:0 auto; }
+
+  header{ background:var(--primary); color:#fff; padding:calc(env(safe-area-inset-top) + 20px) 20px 20px; border-radius:0 0 18px 18px; }
+  header .bar{ display:flex; align-items:baseline; gap:10px; margin-bottom:2px; }
+  header .back{ background:none; border:none; color:#fff; font-size:22px; padding:0 2px 0 0; cursor:pointer; line-height:1; align-self:center; }
+  header .h-label{ font-size:12px; opacity:.65; }
+  header .h-month{ margin-left:auto; font-size:12px; opacity:.55; }
+  header .h-total{ font-size:32px; font-weight:500; line-height:1.15; margin-bottom:12px; }
+  header .h-status{ font-size:13px; opacity:.92; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  header .h-status .item{ display:flex; align-items:center; gap:5px; }
+  header .h-status .dot{ width:8px; height:8px; border-radius:50%; display:inline-block; flex-shrink:0; }
+  header .h-sub{ font-size:13px; opacity:.8; }
+
+  main{ padding:18px 16px 28px; }
+
+  .spark-wrap{ margin:2px 0 22px; }
+  .spark-head{ display:flex; align-items:baseline; gap:8px; margin-bottom:8px; }
+  .spark-head .now-val{ font-size:17px; font-weight:500; color:var(--ink); }
+  .spark-head .delta{ font-size:12px; color:var(--ink-soft); }
+  .spark-head .delta.up{ color:var(--stamp); }
+  .spark-head .delta.down{ color:var(--primary); }
+  .spark-labels{ display:flex; margin-top:5px; }
+  .spark-labels span{ flex:1; text-align:center; font-size:11px; color:var(--ink-soft); }
+  .spark-labels span.now{ color:var(--accent-deep); font-weight:600; }
+
+  .section-label{ font-size:12px; font-weight:500; color:var(--ink-soft); text-transform:uppercase; letter-spacing:0.08em; margin:2px 4px 8px; }
+
+  .year-row{ display:flex; align-items:center; justify-content:space-between; padding:10px 4px; cursor:pointer; user-select:none; }
+  .year-row .yname{ font-size:14px; font-weight:500; color:var(--ink); display:flex; align-items:center; gap:6px; }
+  .year-row .chev{ display:inline-block; transition:transform .15s ease; color:var(--ink-soft); font-size:11px; }
+  .year-row.open .chev{ transform:rotate(90deg); }
+  .year-row .ytotal{ font-size:13px; color:var(--ink-soft); }
+
+  .month-row{ display:flex; align-items:center; justify-content:space-between; padding:12px 4px; border-bottom:1px solid var(--line); cursor:pointer; gap:8px; }
+  .month-row:active{ background:var(--tint); }
+  .month-row .mname{ font-size:15px; color:var(--ink); width:48px; flex-shrink:0; }
+  .month-row .mmid{ flex:1; min-width:0; }
+  .month-row .dots{ display:flex; gap:4px; flex-wrap:wrap; }
+  .month-row .dot{ width:9px; height:9px; border-radius:50%; border:1.5px solid; flex-shrink:0; }
+  .month-row .mtotal{ font-size:15px; font-weight:500; color:var(--ink); text-align:right; flex-shrink:0; }
+
+  .card{ background:var(--paper); border-radius:14px; border:1px solid var(--line); border-left:4px solid var(--line); margin-bottom:10px; padding:14px 16px; position:relative; overflow:hidden; }
+  .card.muted{ opacity:.6; }
+  .card .bank{ font-size:16px; font-weight:500; color:var(--ink); margin-bottom:8px; display:flex; align-items:center; gap:7px; }
+  .card .bank .dot{ width:9px; height:9px; border-radius:50%; flex-shrink:0; }
+  .card .billday{ font-size:12px; color:var(--ink-soft); margin-bottom:10px; }
+  .card .billday b{ color:var(--primary); font-weight:500; }
+  .row2{ display:flex; align-items:center; gap:10px; }
+  .amount-input{ flex:1; min-width:0; font-size:17px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--ink); font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  .toggle-btn{ font-family:inherit; font-size:13px; font-weight:500; border:1px solid var(--line); border-radius:9px; padding:9px 13px; cursor:pointer; white-space:nowrap; background:var(--paper); color:var(--ink-soft); }
+  .toggle-btn.paid{ background:var(--tint); color:var(--primary); border-color:var(--tint); }
+  .toggle-btn:disabled{ opacity:.45; cursor:default; }
+
+  .stamp{ position:absolute; top:12px; right:14px; border:2px solid var(--stamp); color:var(--stamp); border-radius:8px; padding:2px 9px; font-size:12px; font-weight:700; transform:rotate(-8deg); opacity:0.82; mix-blend-mode:multiply; letter-spacing:0.05em; }
+
+  .state{ text-align:center; padding:70px 20px; color:var(--ink-soft); }
+  .state .big{ font-size:15px; margin-bottom:6px; color:var(--ink); }
+  .state .small{ font-size:13px; }
+
+  .toast{ position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:var(--primary-deep); color:#fff; font-size:13px; padding:9px 16px; border-radius:99px; opacity:0; transition:opacity .2s; pointer-events:none; z-index:50; }
+  .toast.show{ opacity:.94; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header id="header"></header>
+  <main id="main"></main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+// ===== 部署後要填的兩個值 =====
+const API_URL = "https://script.google.com/macros/s/AKfycby0g9KnyTNWDtEq3jjSK4LnmS9G3W5_PDfHUoPPd-e1JRdywbiXJckztFnj9PPxym_3qA/exec";
+const API_TOKEN = "k7Qm2xR9vLp4Zt6Nw8Ha";
+// ==============================
+
+const BANK_COLORS = {
+  "國泰世華": "#3E5A82",
+  "台新銀行": "#B08050",
+  "台北富邦": "#4F7A78",
+  "聯邦銀行": "#7C6A9C",
+  "渣打銀行": "#6E8B4A",
+  "星展銀行": "#A9603F",
+  "永豐銀行": "#5B7EA6"
+};
+const FALLBACK_COLORS = ["#8A7F70","#5F7386","#7A6A5D","#6B7F6E"];
+function bankColor(name, idx){
+  return BANK_COLORS[name] || FALLBACK_COLORS[idx % FALLBACK_COLORS.length];
+}
+
+let DATA = { banks: [], months: [], currentMonth: null };
+let expandedYears = new Set();
+let view = { name: 'home' };
+
+const headerEl = document.getElementById('header');
+const mainEl = document.getElementById('main');
+const toastEl = document.getElementById('toast');
+
+function toast(msg){
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(()=> toastEl.classList.remove('show'), 1800);
+}
+function fmt(n){
+  if (n == null) return null;
+  const neg = n < 0;
+  return (neg ? '-$' : '$') + Math.abs(Math.round(n)).toLocaleString('en-US');
+}
+function monthName(m){ return parseInt(m.split('-')[1],10) + ' 月'; }
+function monthFull(m){ const [y,mo]=m.split('-'); return y+' 年 '+parseInt(mo,10)+' 月'; }
+
+// 一個月的統計：total 只算「有金額且非零」的
+function monthStats(month){
+  const mo = DATA.months.find(x => x.month === month);
+  const list = mo ? mo.items : [];
+  const total = list.reduce((s,it)=> s + (it.amount || 0), 0);
+  const active = list.filter(it => it.amount != null && it.amount !== 0);
+  const unpaid = active.filter(it => !it.paid);
+  const unfilled = list.filter(it => it.amount == null);
+  return { total, list, active, unpaid, unfilled };
+}
+
+async function loadData(){
+  if (API_URL.indexOf('PASTE_') === 0){
+    headerEl.innerHTML = `<div class="bar"><span class="h-label">尚未設定</span></div><div class="h-total">—</div>`;
+    mainEl.innerHTML = `<div class="state"><div class="big">還沒設定 API 網址</div><div class="small">請打開 index.html，把 API_URL 與 API_TOKEN 換成你自己的值</div></div>`;
+    return;
+  }
+  try{
+    const res = await fetch(`${API_URL}?action=list&token=${encodeURIComponent(API_TOKEN)}`);
+    const data = await res.json();
+    if (data.status !== 'ok') throw new Error(data.message || '讀取失敗');
+    DATA = data;
+    const curYear = (DATA.currentMonth || '').split('-')[0];
+    if (expandedYears.size === 0) expandedYears.add(curYear);
+    render();
+  }catch(err){
+    headerEl.innerHTML = `<div class="bar"><span class="h-label">連線失敗</span></div><div class="h-total">—</div>`;
+    mainEl.innerHTML = `<div class="state"><div class="big">讀取資料時發生問題</div><div class="small">${String(err)}</div></div>`;
+  }
+}
+
+function render(){
+  view.name === 'home' ? renderHome() : renderDetail();
+  window.scrollTo(0,0);
+}
+
+function renderHome(){
+  const cur = DATA.currentMonth;
+  const st = monthStats(cur);
+  const unpaidTotal = st.unpaid.reduce((s,it)=> s + (it.amount||0), 0);
+
+  let statusHtml;
+  if (st.unfilled.length === st.list.length && st.list.length > 0){
+    statusHtml = `<span class="h-sub">本月尚未填入任何金額</span>`;
+  } else if (st.unpaid.length === 0){
+    statusHtml = `<span class="h-sub">本月已全部繳清${st.unfilled.length ? '（另有 ' + st.unfilled.length + ' 家未填金額）' : ''}</span>`;
+  } else {
+    statusHtml = st.unpaid.map((it,i) =>
+      `<span class="item"><span class="dot" style="background:${bankColor(it.bank,i)}"></span>${it.bank}</span>`).join('');
+  }
+
+  headerEl.innerHTML = `
+    <div class="bar">
+      <span class="h-label">本月待繳</span>
+      <span class="h-month">${monthFull(cur)}</span>
+    </div>
+    <div class="h-total num">${fmt(unpaidTotal) ?? '$0'}</div>
+    <div class="h-status">${statusHtml}</div>`;
+  headerEl.style.cursor = 'pointer';
+  headerEl.onclick = () => { view = { name:'detail', month: cur }; render(); };
+
+  const past = DATA.months.map(m=>m.month).sort();
+  const sparkMonths = past.slice(-6);
+  const sparkTotals = sparkMonths.map(m => monthStats(m).total);
+  const sparkHtml = sparkMonths.length >= 2 ? buildSpark(sparkMonths, sparkTotals) : '';
+
+  const years = [...new Set(past.map(m=>m.split('-')[0]))].sort().reverse();
+  const yearsHtml = years.map(y => {
+    const open = expandedYears.has(y);
+    const yMonths = past.filter(m=>m.startsWith(y)).sort().reverse();
+    const yTotal = yMonths.reduce((s,m)=> s + monthStats(m).total, 0);
+    const rows = yMonths.map(m => {
+      const s2 = monthStats(m);
+      const dots = DATA.banks.map((b,i) => {
+        const it = s2.list.find(x=>x.bank===b.name);
+        if (!it || it.amount == null) return `<span class="dot" style="border-color:var(--line)"></span>`;
+        if (it.amount === 0) return '';
+        const c = bankColor(b.name, i);
+        return `<span class="dot" style="border-color:${c}; background:${it.paid ? c : 'transparent'}"></span>`;
+      }).join('');
+      return `<div class="month-row" data-month="${m}">
+          <div class="mname">${monthName(m)}</div>
+          <div class="mmid"><div class="dots">${dots}</div></div>
+          <div class="mtotal num">${fmt(s2.total) ?? '—'}</div>
+        </div>`;
+    }).join('');
+    return `<div class="year-row ${open?'open':''}" data-year="${y}">
+        <div class="yname"><span class="chev">›</span>${y} 年</div>
+        <div class="ytotal num">${fmt(yTotal)}</div>
+      </div>${open ? rows : ''}`;
+  }).join('');
+
+  mainEl.innerHTML = (sparkHtml ? `<div class="section-label">近六個月</div>` + sparkHtml : '')
+    + `<div class="section-label">歷史紀錄</div>` + yearsHtml;
+
+  mainEl.querySelectorAll('.year-row').forEach(el=>{
+    el.onclick = () => {
+      const y = el.dataset.year;
+      expandedYears.has(y) ? expandedYears.delete(y) : expandedYears.add(y);
+      renderHome();
+    };
+  });
+  mainEl.querySelectorAll('.month-row').forEach(el=>{
+    el.onclick = () => { view = { name:'detail', month: el.dataset.month }; render(); };
+  });
+}
+
+function buildSpark(months, totals){
+  const W = 320, H = 62, PAD = 6;
+  const maxT = Math.max(...totals, 1), minT = Math.min(...totals);
+  const span = Math.max(maxT - minT, 1);
+  const pts = totals.map((v,i)=>{
+    const x = (i/(months.length-1))*(W-PAD*2)+PAD;
+    const y = H - PAD - ((v-minT)/span)*(H-PAD*2);
+    return [x,y];
+  });
+  const line = pts.map((p,i)=> (i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' ');
+  const area = line + ` L${pts[pts.length-1][0].toFixed(1)} ${H} L${pts[0][0].toFixed(1)} ${H} Z`;
+  const last = pts[pts.length-1];
+  const nowT = totals[totals.length-1], prevT = totals[totals.length-2] || 0;
+  const pct = prevT ? Math.round((nowT-prevT)/prevT*100) : 0;
+  const cls = pct>0?'up':(pct<0?'down':'');
+  const txt = !prevT ? '' : (pct===0 ? '與上月持平' : (pct>0 ? `較上月增加 ${pct}%` : `較上月減少 ${Math.abs(pct)}%`));
+  const labels = months.map((m,i)=>`<span class="${i===months.length-1?'now':''}">${parseInt(m.split('-')[1],10)}</span>`).join('');
+  return `<div class="spark-wrap">
+      <div class="spark-head"><span class="now-val num">${fmt(nowT)}</span><span class="delta ${cls}">${txt}</span></div>
+      <svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" preserveAspectRatio="none" style="display:block;overflow:visible">
+        <defs><linearGradient id="ag" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.22"/>
+          <stop offset="100%" stop-color="var(--accent)" stop-opacity="0"/>
+        </linearGradient></defs>
+        <path d="${area}" fill="url(#ag)"/>
+        <path d="${line}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+        <circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="4" fill="var(--accent)" stroke="var(--bg)" stroke-width="2" vector-effect="non-scaling-stroke"/>
+      </svg>
+      <div class="spark-labels">${labels}</div>
+    </div>`;
+}
+
+function renderDetail(){
+  const month = view.month;
+  const st = monthStats(month);
+  headerEl.innerHTML = `
+    <div class="bar">
+      <button class="back" id="backBtn">‹</button>
+      <span class="h-label">${monthFull(month)} 合計</span>
+      <span class="h-month">${st.unpaid.length === 0 ? '已結清' : st.unpaid.length + ' 筆未繳'}</span>
+    </div>
+    <div class="h-total num" style="margin-left:26px;">${fmt(st.total) ?? '$0'}</div>`;
+  headerEl.onclick = null;
+  headerEl.style.cursor = 'default';
+  document.getElementById('backBtn').onclick = () => { view = { name:'home' }; render(); };
+
+  mainEl.innerHTML = st.list.map((it,i) => cardHtml(month, it, i)).join('');
+
+  st.list.forEach(it => {
+    const id = 'c' + it.col;
+    const input = document.getElementById('amt_'+id);
+    if (input) input.onchange = () => setAmount(month, it, input.value);
+    const btn = document.getElementById('tg_'+id);
+    if (btn) btn.onclick = () => togglePaid(month, it);
+  });
+}
+
+function cardHtml(month, it, i){
+  const id = 'c' + it.col;
+  const c = bankColor(it.bank, i);
+  const isZero = it.amount === 0;
+  const stamp = (it.paid && !isZero && it.amount != null) ? `<div class="stamp">已繳</div>` : '';
+  const note = isZero ? '本月無消費' : `每月 <b>${it.billDay} 號</b> 結帳`;
+  return `<div class="card ${isZero?'muted':''}" style="border-left-color:${c}">
+      ${stamp}
+      <div class="bank"><span class="dot" style="background:${c}"></span>${it.bank}</div>
+      <div class="billday">${note}</div>
+      <div class="row2">
+        <input class="amount-input num" id="amt_${id}" type="number" inputmode="numeric"
+          placeholder="輸入金額" value="${it.amount ?? ''}">
+        <button class="toggle-btn ${it.paid?'paid':''}" id="tg_${id}" ${isZero?'disabled':''}>${it.paid ? '✓ 已繳' : '標記已繳'}</button>
+      </div>
+    </div>`;
+}
+
+async function post(payload){
+  const res = await fetch(API_URL, {
+    method:'POST',
+    headers:{ 'Content-Type':'text/plain;charset=utf-8' },
+    body: JSON.stringify(Object.assign({ token: API_TOKEN }, payload))
+  });
+  const data = await res.json();
+  if (data.status !== 'ok') throw new Error(data.message || '寫入失敗');
+  return data;
+}
+
+async function setAmount(month, it, val){
+  const n = val === '' ? null : Number(val);
+  const prev = it.amount;
+  it.amount = (n == null || isNaN(n)) ? null : n;
+  renderDetail();
+  try{
+    await post({ action:'amount', month, col: it.col, amount: val });
+    toast('已儲存');
+  }catch(e){
+    it.amount = prev; renderDetail(); toast('儲存失敗：' + e.message);
+  }
+}
+
+async function togglePaid(month, it){
+  const prev = it.paid;
+  it.paid = !it.paid;
+  renderDetail();
+  try{
+    await post({ action:'toggle', month, col: it.col, paid: it.paid });
+    toast(it.paid ? '已標記為繳款完成' : '已取消標記');
+  }catch(e){
+    it.paid = prev; renderDetail(); toast('更新失敗：' + e.message);
+  }
+}
+
+loadData();
+</script>
+</body>
+</html>
