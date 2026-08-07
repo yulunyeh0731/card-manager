@@ -37,7 +37,20 @@
   header .h-status{ font-size:13px; opacity:.92; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
   header .h-status .item{ display:flex; align-items:center; gap:5px; }
   header .h-status .dot{ width:8px; height:8px; border-radius:50%; display:inline-block; flex-shrink:0; }
+  header .h-status .item{ background:rgba(255,255,255,.10); border:none; color:#fff; font-family:inherit; font-size:13px; padding:5px 10px; border-radius:99px; cursor:pointer; }
+  header .h-status .item:active{ background:rgba(255,255,255,.22); }
+  header .h-status .item .tick{ opacity:.5; margin-left:2px; }
   header .h-sub{ font-size:13px; opacity:.8; }
+  header .h-next{ margin-top:14px; padding-top:12px; border-top:1px solid rgba(255,255,255,.14); font-size:13px; display:flex; align-items:center; gap:8px; }
+  header .h-next .dot{ width:8px; height:8px; border-radius:50%; flex-shrink:0; }
+  header .h-next .days{ margin-left:auto; opacity:.75; font-size:12px; }
+  header .prog{ margin-top:12px; }
+  header .prog .track{ height:4px; border-radius:99px; background:rgba(255,255,255,.18); overflow:hidden; }
+  header .prog .fill{ height:100%; background:var(--accent); border-radius:99px; transition:width .3s ease; }
+  header .prog .cap{ font-size:11px; opacity:.6; margin-top:6px; }
+  header .updating{ font-size:11px; opacity:.55; margin-left:8px; }
+  .skel{ background:linear-gradient(90deg, var(--tint) 25%, #EFEBE4 50%, var(--tint) 75%); background-size:200% 100%; animation:sh 1.2s infinite; border-radius:8px; }
+  @keyframes sh{ 0%{background-position:200% 0} 100%{background-position:-200% 0} }
 
   main{ padding:18px 16px 28px; }
 
@@ -51,6 +64,14 @@
   .spark-labels span{ flex:1; text-align:center; font-size:11px; color:var(--ink-soft); }
   .spark-labels span.now{ color:var(--accent-deep); font-weight:600; }
 
+  .section-head{ display:flex; align-items:baseline; justify-content:space-between; margin:2px 4px 8px; }
+  .link-btn{ background:none; border:none; font-family:inherit; font-size:12px; color:var(--accent-deep); cursor:pointer; padding:2px 0; font-weight:500; }
+  .yb-row{ display:flex; align-items:center; gap:10px; padding:9px 4px; }
+  .yb-row .yb-name{ font-size:14px; color:var(--ink); width:82px; flex-shrink:0; }
+  .yb-row .yb-track{ flex:1; height:8px; background:var(--tint); border-radius:99px; overflow:hidden; }
+  .yb-row .yb-fill{ height:100%; border-radius:99px; }
+  .yb-row .yb-val{ font-size:13px; color:var(--ink); width:78px; text-align:right; flex-shrink:0; }
+  .yb-foot{ font-size:12px; color:var(--ink-soft); margin:14px 4px 0; line-height:1.7; }
   .section-label{ font-size:12px; font-weight:500; color:var(--ink-soft); text-transform:uppercase; letter-spacing:0.08em; margin:2px 4px 8px; }
 
   .year-row{ display:flex; align-items:center; justify-content:space-between; padding:10px 4px; cursor:pointer; user-select:none; }
@@ -99,7 +120,7 @@
 <script>
 // ===== 部署後要填的兩個值 =====
 const API_URL = "https://script.google.com/macros/s/AKfycby0g9KnyTNWDtEq3jjSK4LnmS9G3W5_PDfHUoPPd-e1JRdywbiXJckztFnj9PPxym_3qA/exec";
-const API_TOKEN = "k7Qm2xR9vLp4Zt6Nw8Ha";
+const API_TOKEN = "RC5DaES8rfEhIQyZ2gxxGW7na1Ul";
 // ==============================
 
 const BANK_COLORS = {
@@ -117,6 +138,8 @@ function bankColor(name, idx){
 }
 
 let DATA = { banks: [], months: [], currentMonth: null };
+const CACHE_KEY = 'cm_cache_v1';
+let isRefreshing = false;
 let expandedYears = new Set();
 let view = { name: 'home' };
 
@@ -149,29 +172,108 @@ function monthStats(month){
   return { total, list, active, unpaid, unfilled };
 }
 
+function applyData(data){
+  DATA = data;
+  const curYear = (DATA.currentMonth || '').split('-')[0];
+  if (expandedYears.size === 0) expandedYears.add(curYear);
+}
+
+function showSkeleton(){
+  headerEl.innerHTML = `
+    <div class="bar"><span class="h-label">本月待繳</span></div>
+    <div class="h-total num" style="opacity:.35">$—</div>
+    <div class="h-status"><span class="h-sub">讀取中…</span></div>`;
+  mainEl.innerHTML = `<div style="padding:4px">
+      <div class="skel" style="height:14px;width:35%;margin-bottom:14px"></div>
+      <div class="skel" style="height:62px;margin-bottom:20px"></div>
+      <div class="skel" style="height:14px;width:28%;margin-bottom:12px"></div>
+      <div class="skel" style="height:44px;margin-bottom:8px"></div>
+      <div class="skel" style="height:44px;margin-bottom:8px"></div>
+      <div class="skel" style="height:44px"></div>
+    </div>`;
+}
+
 async function loadData(){
   if (API_URL.indexOf('PASTE_') === 0){
     headerEl.innerHTML = `<div class="bar"><span class="h-label">尚未設定</span></div><div class="h-total">—</div>`;
     mainEl.innerHTML = `<div class="state"><div class="big">還沒設定 API 網址</div><div class="small">請打開 index.html，把 API_URL 與 API_TOKEN 換成你自己的值</div></div>`;
     return;
   }
+
+  // 先用上次的快取立刻畫出畫面，再背景更新
+  let hadCache = false;
+  try{
+    const cached = localStorage.getItem(CACHE_KEY);
+    if (cached){
+      applyData(JSON.parse(cached));
+      hadCache = true;
+      isRefreshing = true;
+      render();
+    }
+  }catch(e){ /* 快取壞掉就忽略 */ }
+
+  if (!hadCache) showSkeleton();
+
   try{
     const res = await fetch(`${API_URL}?action=list&token=${encodeURIComponent(API_TOKEN)}`);
     const data = await res.json();
     if (data.status !== 'ok') throw new Error(data.message || '讀取失敗');
-    DATA = data;
-    const curYear = (DATA.currentMonth || '').split('-')[0];
-    if (expandedYears.size === 0) expandedYears.add(curYear);
+    applyData(data);
+    isRefreshing = false;
+    try{ localStorage.setItem(CACHE_KEY, JSON.stringify(data)); }catch(e){}
     render();
   }catch(err){
-    headerEl.innerHTML = `<div class="bar"><span class="h-label">連線失敗</span></div><div class="h-total">—</div>`;
-    mainEl.innerHTML = `<div class="state"><div class="big">讀取資料時發生問題</div><div class="small">${String(err)}</div></div>`;
+    isRefreshing = false;
+    if (hadCache){ render(); toast('無法更新，顯示的是上次的資料'); }
+    else {
+      headerEl.innerHTML = `<div class="bar"><span class="h-label">連線失敗</span></div><div class="h-total">—</div>`;
+      mainEl.innerHTML = `<div class="state"><div class="big">讀取資料時發生問題</div><div class="small">${String(err)}</div></div>`;
+    }
   }
 }
 
 function render(){
-  view.name === 'home' ? renderHome() : renderDetail();
+  if (view.name === 'home') renderHome();
+  else if (view.name === 'yearStats') renderYearStats();
+  else renderDetail();
   window.scrollTo(0,0);
+}
+
+function nextBillingHtml(){
+  if (!DATA.banks || !DATA.banks.length) return '';
+  const today = new Date();
+  const d = today.getDate();
+  let best = null;
+  DATA.banks.forEach((b,i) => {
+    // 這個月還沒到的結帳日；都過了就算下個月的
+    let diff = b.billDay - d;
+    let nextMonth = false;
+    if (diff < 0){
+      const daysInMonth = new Date(today.getFullYear(), today.getMonth()+1, 0).getDate();
+      diff = daysInMonth - d + b.billDay;
+      nextMonth = true;
+    }
+    if (!best || diff < best.diff) best = { bank: b.name, billDay: b.billDay, diff, idx: i, nextMonth };
+  });
+  if (!best) return '';
+  const label = best.diff === 0 ? '就是今天' : best.diff + ' 天後';
+  const mo = best.nextMonth ? (today.getMonth()+2 > 12 ? 1 : today.getMonth()+2) : today.getMonth()+1;
+  return `<div class="h-next">
+      <span class="dot" style="background:${bankColor(best.bank, best.idx)}"></span>
+      <span>下一個結帳日 · ${best.bank} ${mo}/${best.billDay}</span>
+      <span class="days">${label}</span>
+    </div>`;
+}
+
+function progressHtml(st){
+  const total = st.active.length;
+  if (!total) return '';
+  const done = total - st.unpaid.length;
+  const pct = Math.round(done / total * 100);
+  return `<div class="prog">
+      <div class="track"><div class="fill" style="width:${pct}%"></div></div>
+      <div class="cap">本月 ${total} 筆帳單，已繳 ${done} 筆</div>
+    </div>`;
 }
 
 function renderHome(){
@@ -186,18 +288,28 @@ function renderHome(){
     statusHtml = `<span class="h-sub">本月已全部繳清${st.unfilled.length ? '（另有 ' + st.unfilled.length + ' 家未填金額）' : ''}</span>`;
   } else {
     statusHtml = st.unpaid.map((it,i) =>
-      `<span class="item"><span class="dot" style="background:${bankColor(it.bank,i)}"></span>${it.bank}</span>`).join('');
+      `<button class="item" data-col="${it.col}"><span class="dot" style="background:${bankColor(it.bank,i)}"></span>${it.bank}<span class="tick">✓</span></button>`).join('');
   }
 
   headerEl.innerHTML = `
     <div class="bar">
-      <span class="h-label">本月待繳</span>
+      <span class="h-label">本月待繳${isRefreshing ? '<span class="updating">更新中…</span>' : ''}</span>
       <span class="h-month">${monthFull(cur)}</span>
     </div>
     <div class="h-total num">${fmt(unpaidTotal) ?? '$0'}</div>
-    <div class="h-status">${statusHtml}</div>`;
+    <div class="h-status">${statusHtml}</div>
+    ${nextBillingHtml()}
+    ${progressHtml(st)}`;
   headerEl.style.cursor = 'pointer';
   headerEl.onclick = () => { view = { name:'detail', month: cur }; render(); };
+  headerEl.querySelectorAll('.h-status .item').forEach(btn => {
+    btn.onclick = function(e){
+      e.stopPropagation();
+      const col = parseInt(btn.dataset.col);
+      const it = st.list.find(x => x.col === col);
+      if (it) quickPay(cur, it);
+    };
+  });
 
   const past = DATA.months.map(m=>m.month).sort();
   const sparkMonths = past.slice(-6);
@@ -230,8 +342,12 @@ function renderHome(){
       </div>${open ? rows : ''}`;
   }).join('');
 
+  const curYear = (cur || '').split('-')[0];
   mainEl.innerHTML = (sparkHtml ? `<div class="section-label">近六個月</div>` + sparkHtml : '')
-    + `<div class="section-label">歷史紀錄</div>` + yearsHtml;
+    + `<div class="section-head"><span class="section-label" style="margin:0">歷史紀錄</span>
+         <button class="link-btn" id="yearStatsBtn">${curYear} 年度統計 ›</button></div>` + yearsHtml;
+  const ysb = document.getElementById('yearStatsBtn');
+  if (ysb) ysb.onclick = () => { view = { name:'yearStats', year: curYear }; render(); };
 
   mainEl.querySelectorAll('.year-row').forEach(el=>{
     el.onclick = () => {
@@ -327,6 +443,79 @@ function cardHtml(month, it, i){
           placeholder="輸入金額" value="${it.amount ?? ''}">
         <button class="toggle-btn ${it.paid?'paid':''}" id="tg_${id}" ${isZero?'disabled':''}>${it.paid ? '✓ 已繳' : '標記已繳'}</button>
       </div>
+    </div>`;
+}
+
+async function quickPay(month, it){
+  it.paid = true;
+  renderHome();
+  try{
+    await post({ action:'toggle', month, col: it.col, paid: true });
+    try{ localStorage.setItem(CACHE_KEY, JSON.stringify(DATA)); }catch(e){}
+    toast(it.bank + ' 已標記繳款完成');
+  }catch(e){
+    it.paid = false; renderHome(); toast('更新失敗：' + e.message);
+  }
+}
+
+function renderYearStats(){
+  const year = view.year;
+  const yMonths = DATA.months.filter(m => m.month.startsWith(year));
+
+  const perBank = {};
+  yMonths.forEach(mo => {
+    mo.items.forEach(it => {
+      if (it.amount == null || it.amount === 0) return;
+      if (!perBank[it.bank]) perBank[it.bank] = { total:0, times:0 };
+      perBank[it.bank].total += it.amount;
+      perBank[it.bank].times += 1;
+    });
+  });
+
+  const rows = Object.keys(perBank)
+    .map(name => ({ name, ...perBank[name] }))
+    .sort((a,b) => b.total - a.total);
+
+  const yearTotal = rows.reduce((s,r)=> s + r.total, 0);
+  const maxTotal = Math.max(...rows.map(r=>r.total), 1);
+  const monthsCounted = yMonths.filter(mo => mo.items.some(it => it.amount != null && it.amount !== 0)).length;
+  const avg = monthsCounted ? yearTotal / monthsCounted : 0;
+
+  headerEl.innerHTML = `
+    <div class="bar">
+      <button class="back" id="backBtn">‹ 返回</button>
+      <span class="h-label">${year} 年累計刷卡</span>
+    </div>
+    <div class="h-total num" style="margin-left:52px;">${fmt(yearTotal)}</div>`;
+  headerEl.onclick = null;
+  headerEl.style.cursor = 'default';
+  document.getElementById('backBtn').onclick = function(e){
+    e.stopPropagation(); view = { name:'home' }; render();
+  };
+
+  if (rows.length === 0){
+    mainEl.innerHTML = `<div class="state"><div class="big">${year} 年還沒有消費紀錄</div><div class="small">填入金額後這裡就會出現統計</div></div>`;
+    return;
+  }
+
+  const barsHtml = rows.map((r) => {
+    const idx = DATA.banks.findIndex(b => b.name === r.name);
+    const c = bankColor(r.name, idx < 0 ? 0 : idx);
+    const pct = Math.max(2, Math.round(r.total / maxTotal * 100));
+    return `<div class="yb-row">
+        <div class="yb-name">${r.name}</div>
+        <div class="yb-track"><div class="yb-fill" style="width:${pct}%; background:${c}"></div></div>
+        <div class="yb-val num">${fmt(r.total)}</div>
+      </div>`;
+  }).join('');
+
+  const top = rows[0];
+  const share = yearTotal ? Math.round(top.total / yearTotal * 100) : 0;
+
+  mainEl.innerHTML = `<div class="section-label">各卡累計</div>${barsHtml}
+    <div class="yb-foot">
+      已統計 ${monthsCounted} 個月，平均每月 ${fmt(avg)}。<br>
+      主力卡為 ${top.name}，占今年總額的 ${share}%（${top.times} 個月有消費）。
     </div>`;
 }
 
