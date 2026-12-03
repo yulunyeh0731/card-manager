@@ -1,7 +1,7 @@
 import { api, queue, token, TokenError, ServerError } from './api.js';
 import { makeEngine } from './engine.js';
 
-const VERSION = '2.5';
+const VERSION = '2.6';
 const CACHE_KEY = 'cm_cache_v2';
 const RULES_KEY = 'cm_rules_v1';
 let E = null;   // 回饋計算引擎
@@ -397,6 +397,13 @@ function foldRow(key, title, sub, bodyFn) {
   const row = '<button class="row" data-act="rec" data-key="' + key + '" aria-expanded="' + on + '"><span class="name">' + title + '</span><span class="st">' + esc(sub) + '</span><span class="chev' + (on ? ' up' : '') + '">›</span></button>';
   return on ? '<div class="acc-open">' + row + '<div class="acc-body">' + bodyFn() + '</div></div>' : row;
 }
+// 券的校正說明：依券的綁定方式產生，不寫死某一張券
+function promoFixNote(p) {
+  const per = p.per === 'quarter' ? '這一季' : '這個月';
+  const card = p.card.replace('聯名卡', '').replace(/ ?卡$/, '');
+  const how = p.pay ? '用 ' + E.PAY_NAME[p.pay] + ' 綁 ' + card + ' 刷了多少（看 ' + E.PAY_NAME[p.pay] + ' App 的交易紀錄）' : '用 ' + card + ' 在活動通路刷了多少';
+  return '輸入' + per + how + '，App 會換算已拿的加碼。';
+}
 const tagsHtml = (tags) => '<div class="qtags">' + (tags || []).map((x) => '<span class="qtag' + (x.w ? ' w' : '') + '"' + (x.tip ? ' title="' + esc(x.tip) + '"' : '') + '>' + esc(x.t) + (x.tip && x.w ? '・' + esc(x.tip) : '') + '</span>').join('') + '</div>';
 function recordsHtml() {
   const t = today(), cur = curMonth();
@@ -430,7 +437,7 @@ function recordsHtml() {
           '<div class="qbar"><i style="width:' + Math.min(100, Math.round(u.used / p.cap * 100)) + '%"></i></div>' +
           '<div class="qs"><span>' + (p.per === 'quarter' ? '本季' : '本月') + '已拿 ' + money(u.used) + ' / ' + money(p.cap) + '</span><button class="r" data-act="fix-open" data-g="' + fid + '">' + (open ? '取消' : '校正') + '</button></div>' +
           tagsHtml(p.tags) +
-          (open ? '<div class="fill-in"><label class="sr" for="fix-' + fid + '">' + esc(p.label) + ' 本月已刷</label><input class="inp" id="fix-' + fid + '" type="number" inputmode="numeric" placeholder="這個月已刷多少"><button class="btn" data-act="fix" data-g="' + fid + '">校正</button></div><div class="fill-note">輸入這個月用 LINE Pay 綁 Richart 刷了多少（看 LINE Pay App 的交易紀錄），App 會換算已拿的加碼。</div>' : '') +
+          (open ? '<div class="fill-in"><label class="sr" for="fix-' + fid + '">' + esc(p.label) + ' 已刷</label><input class="inp" id="fix-' + fid + '" type="number" inputmode="numeric" placeholder="' + (p.per === 'quarter' ? '這一季' : '這個月') + '已刷多少"><button class="btn" data-act="fix" data-g="' + fid + '">校正</button></div><div class="fill-note">' + esc(promoFixNote(p)) + '</div>' : '') +
           '</div>';
       }).join('') +
       foldRow('subs', '固定扣款', subs.length ? subs.length + ' 筆・每月 ' + money(subs.reduce((x, y) => x + y.amount, 0)) : '還沒有', () => {
@@ -623,7 +630,9 @@ function checkList() {
     const byNote = {};
     Object.keys(c.rules).forEach((k) => { const r = c.rules[k]; if (r.c) { const key = r.n || '待查證'; (byNote[key] = byNote[key] || []).push(E.chById[k] ? E.chById[k].name : k); } });
     Object.keys(byNote).forEach((n) => list.push(c.name + '（' + byNote[n].join('、') + '）：' + n));
+    Object.keys(c.pay || {}).forEach((k) => { const r = c.pay[k]; if (r.c) list.push(c.name + '（用' + (E.PAY_NAME[k] || k) + '付）：' + (r.n || '待查證')); });
   });
+  (E.rules.promos || []).forEach((p) => { if (p.c) list.push(p.label + '：' + (p.n || '待查證')); });
   return list;
 }
 function checkCount() { return checkList().length; }
@@ -913,13 +922,12 @@ function savePromoFix(pid) {
   if (!input || input.value === '' || !(spent >= 0)) { toast('請輸入這個月已刷的金額'); return; }
   const p = E.activePromos(today()).find((x) => x.id === pid);
   if (!p) return;
-  const rate = E.maxRate(p);
   const u = E.promoUsage(p, S.data.ledger, today());
-  const deltaSpend = Math.round(spent - u.used / rate * 100);
+  const deltaSpend = Math.round(spent - u.spend);
   if (!deltaSpend) { toast('跟目前記錄一樣，不用校正'); return; }
   const op = { t: 'txn', id: uid(), date: ymd(today()), card: p.card, channel: '#p:' + pid, amount: deltaSpend, source: '校正' };
   S.fixOpen = '';
-  doOp(op, p.label + '已校正：本月已刷 ' + money(spent), true, { t: 'deltxn', id: op.id });
+  doOp(op, p.label + '已校正：' + (p.per === 'quarter' ? '本季' : '本月') + '已刷 ' + money(spent), true, { t: 'deltxn', id: op.id });
 }
 
 document.addEventListener('change', (e) => {

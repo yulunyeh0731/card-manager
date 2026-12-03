@@ -87,8 +87,9 @@ export function makeEngine(rules) {
       const sp = splitCh(e.channel);
       used += a * promoRate(p, sp.ch, sp.pay) / 100;
     });
+    const spend = used / (p.x || maxRate(p)) * 100;   // 換算成已刷金額（校正用，不四捨五入）
     used = Math.round(used);
-    return { promo: p, used, remaining: Math.max(0, p.cap - used) };
+    return { promo: p, used, spend, remaining: Math.max(0, p.cap - used) };
   }
 
   function groupOf(cardName, channel) {
@@ -229,19 +230,26 @@ export function makeEngine(rules) {
     return out.sort((a, b) => (b.net - a.net) || (a.warns - b.warns));
   }
 
-  // 第一名的加碼額度只剩一部分時，看拆兩筆刷會不會比較多
+  // 有卡的加碼額度只剩一部分時（不一定是第一名），看拆兩筆刷會不會比較多：
+  // 先用那張卡刷到額度用完，剩下的再找最划算的卡
   function suggestSplit(args) {
     const res = compute(args);
     const top = res[0];
-    if (!top || !top.capLeft || top.capLeft < 100 || args.amount - top.capLeft < 100) return null;
-    const first = compute(Object.assign({}, args, { amount: top.capLeft })).find((r) => r.card === top.card);
-    const fake = { card: top.card, channel: args.channelId + (args.pay && args.pay !== 'card' ? '@' + args.pay : ''), amount: top.capLeft, date: dstr(args.today) };
-    const rest = args.amount - top.capLeft;
-    const second = compute(Object.assign({}, args, { amount: rest, ledger: (args.ledger || []).concat([fake]) }))[0];
-    if (!first || !second) return null;
-    const total = first.net + second.net;
-    if (total <= top.net + 1) return null;
-    return { a: { card: top.card, amount: top.capLeft, net: first.net, rate: first.rate }, b: { card: second.card, amount: rest, net: second.net, rate: second.rate }, total, single: top.net };
+    if (!top) return null;
+    const payTag = args.pay && args.pay !== 'card' ? '@' + args.pay : '';
+    let best = null;
+    res.forEach((r) => {
+      if (!r.capLeft || r.capLeft < 100 || args.amount - r.capLeft < 100) return;
+      const first = compute(Object.assign({}, args, { amount: r.capLeft })).find((x) => x.card === r.card);
+      const fake = { card: r.card, channel: args.channelId + payTag, amount: r.capLeft, date: dstr(args.today) };
+      const rest = args.amount - r.capLeft;
+      const second = compute(Object.assign({}, args, { amount: rest, ledger: (args.ledger || []).concat([fake]) }))[0];
+      if (!first || !second) return;
+      const total = first.net + second.net;
+      if (!best || total > best.total) best = { a: { card: r.card, amount: r.capLeft, net: first.net, rate: first.rate }, b: { card: second.card, amount: rest, net: second.net, rate: second.rate }, total, single: top.net };
+    });
+    if (!best || best.total < top.net + 5) return null;   // 多不到 $5 就不建議，免得麻煩
+    return best;
   }
 
   return { rules, channels: rules.channels, chById, cardByName, groups: rules.groups, fee, groupOf, usage, search, compute, suggestSplit, activePromos, promoUsage, promoRate, maxRate, splitCh, PAY_NAME };
