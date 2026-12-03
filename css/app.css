@@ -107,7 +107,6 @@ main{ flex:1; padding:14px 16px 24px; }
 /* 月份明細 */
 .card{ background:var(--paper); border-radius:14px; border:1px solid var(--line); border-left:4px solid var(--line); margin-bottom:10px; padding:14px 16px; position:relative; transition:box-shadow .3s; }
 .card.muted{ opacity:.6; }
-.card.hl{ box-shadow:0 0 0 3px var(--accent); }
 .card .bank{ font-size:16px; font-weight:500; }
 .card .sub{ font-size:12px; color:var(--ink-soft); margin:3px 0 10px; }
 .card .sub b{ color:var(--accent-deep); font-weight:500; }
@@ -239,3 +238,19 @@ details.add summary{ font-size:14px; }
 .toast:not(.has-undo){ padding-right:16px; }
 .toast:not(.has-undo) button{ display:none; }
 @media (prefers-reduced-motion: reduce){ *{ transition:none !important; animation:none !important; } }
+
+/* 月份明細：點開編輯（v2.1） */
+.medit{ display:flex; gap:8px; align-items:center; }
+.medit .pm{ width:44px; height:44px; padding:0; font-size:18px; flex-shrink:0; }
+.medit .btn{ height:44px; flex-shrink:0; }
+.switch:disabled{ opacity:.4; }
+.acc-open.flash{ animation:flash 1.6s ease-out; }
+@keyframes flash{ 0%,25%{ background:#EBD9C1; } 100%{ background:#F6EEE3; } }
+.acc-body .month:last-child{ border-bottom:none; }
+@media (prefers-reduced-motion: reduce){ .acc-open.flash{ animation:none; } }
+.tag{ font-size:10px; color:var(--ink-soft); border:1px solid var(--line); border-radius:4px; padding:0 4px; margin-left:4px; vertical-align:2px; font-weight:400; }
+.mlist .row .amt{ min-width:76px; text-align:right; flex-shrink:0; }
+.mlist .row .st{ width:88px; min-width:0; flex-shrink:0; }
+.mdiv{ display:flex; align-items:center; gap:8px; font-size:11px; color:var(--ink-soft); padding:12px 0 6px; letter-spacing:.1em; }
+.mdiv::after{ content:""; flex:1; height:1px; background:var(--line); }
+.mlist .row:has(+ .mdiv), .mlist .acc-open:has(+ .mdiv){ border-bottom:none; }

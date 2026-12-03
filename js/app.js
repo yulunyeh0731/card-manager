@@ -193,7 +193,7 @@ function doOp(op, label, withUndo = true, inverseOverride) {
   if (label) toast(label, withUndo ? () => doOp(inverse, '已復原', false) : null);
 }
 function refreshAfterOp(bank) {
-  if (S.view.name === 'month' && bank) patchMonth(bank); else render();
+  if (S.view.name === 'month' && bank) patchMonth(); else render();
 }
 
 // ---------- 提示 ----------
@@ -229,15 +229,14 @@ function render() {
   else if (v === 'records') html = recordsHtml();
   if (v === 'home' || v === 'query' || v === 'records') html += tabsHtml();
   $app.innerHTML = html;
-  if (v === 'month' && S.view.bank && S.view.hl) {
+  if (v === 'month' && S.view.hl) {
     S.view.hl = false;
-    const el = document.getElementById('card-' + cssId(S.view.bank));
+    const el = document.querySelector('#mlist .acc-open');
     if (el) {
       el.scrollIntoView({ block: 'center' });
-      el.classList.add('hl');
-      setTimeout(() => el.classList.remove('hl'), 2500);
       const inp = el.querySelector('input');
       if (inp && inp.value === '') inp.focus();
+      setTimeout(() => { S.view.flash = ''; el.classList.remove('flash'); }, 1600);
     }
   }
 }
@@ -369,23 +368,26 @@ function chartHtml() {
 function historyHtml() {
   const ms = months();
   const years = [...new Set(ms.map(yr))].sort().reverse();
-  let h = '<div class="sec">各月帳單<button class="r" data-act="stats" data-year="' + yr(curMonth()) + '">' + yr(curMonth()) + ' 年度統計 ›</button></div>';
+  if (!S.yearsInit && years.length) { S.years.add(years[0]); S.yearsInit = true; }   // 當年預設展開
+  let h = '<div class="sec" style="margin-top:22px">歷史帳單</div><div class="box acc">';
   years.forEach((y) => {
     const open = S.years.has(y);
     const yms = ms.filter((m) => yr(m) === y).reverse();
-    h += '<button class="year" data-act="year" data-year="' + y + '" aria-expanded="' + open + '"><span>' + (open ? '⌄ ' : '› ') + y + ' 年</span><span class="t num">' + money(yms.reduce((s, m) => s + monthTotal(m), 0)) + '</span></button>';
-    if (!open) return;
-    yms.forEach((m) => {
+    const row = '<button class="row" data-act="year" data-year="' + y + '" aria-expanded="' + open + '"><span class="name">' + y + ' 年</span><span class="st num">' + money(yms.reduce((x, m) => x + monthTotal(m), 0)) + '</span><span class="chev' + (open ? ' up' : '') + '">›</span></button>';
+    if (!open) { h += row; return; }
+    let body = '<div class="box">' + yms.map((m) => {
       const dots = banks().slice().sort(byDay).map((b) => {
         const x = billOf(m, b.name);
         if (!x || x.amount == null) return '<i style="border-color:var(--line)"></i>';
         if (x.amount === 0) return '';
         return '<i style="border-color:' + esc(b.color) + ';background:' + (x.paid ? esc(b.color) : 'transparent') + '"></i>';
       }).join('');
-      h += '<button class="month" data-act="month" data-month="' + m + '"><span class="m">' + mon(m) + ' 月</span><span class="dots">' + dots + '</span><span class="v num">' + money(monthTotal(m)) + '</span></button>';
-    });
+      return '<button class="month" data-act="month" data-month="' + m + '"><span class="m">' + mon(m) + ' 月</span><span class="dots">' + dots + '</span><span class="v num">' + money(monthTotal(m)) + '</span><span class="chev">›</span></button>';
+    }).join('') + '</div>';
+    body += '<button class="wide" data-act="stats" data-year="' + y + '">' + y + ' 年度統計 ›</button>';
+    h += '<div class="acc-open">' + row + '<div class="acc-body">' + body + '</div></div>';
   });
-  return h;
+  return h + '</div><div class="foot">圓點：實心＝已轉帳、空心＝還沒轉、灰框＝還沒填。點月份可以修改金額。</div>';
 }
 
 // ===== 紀錄 =====
@@ -442,7 +444,7 @@ function recordsHtml() {
   return h;
 }
 
-// ===== 月份明細 =====
+// ===== 月份明細（一行一家，點開編輯）=====
 function monthHead(m) {
   const t = today();
   const rows = banks().map((b) => status(m, b, t));
@@ -452,38 +454,74 @@ function monthHead(m) {
   return '<header class="hd" id="mhd">' + backBar(yr(m) + ' 年 ' + mon(m) + ' 月', '<span class="hd-link" style="opacity:.75">' + st + '</span>') +
     '<div class="hd-total num">' + money(monthTotal(m)) + '</div></header>';
 }
-function cardHtml(m, b) {
+function monthRows(m) { return banks().slice().sort((a, b) => (a.idle - b.idle) || byDay(a, b)); }
+function monthRowHtml(m, b) {
   const t = today();
   const bl = billOf(m, b.name);
   const st = status(m, b, t);
   const amount = bl ? bl.amount : null;
-  const zero = amount === 0;
-  const sub = zero ? '本期無消費'
-    : amount === null ? b.billDay + ' 號結帳・帳單到了再填'
-    : b.billDay + ' 號結帳・轉帳期限 <b>' + md(st.dl) + '</b>';
+  const on = S.view.open === b.name;
+  const cls = st.k === 'unpaid' ? st.cls : (st.k === 'paid' ? 'done' : (st.k === 'fill' && !b.idle ? 'due' : ''));
+  const stText = st.k === 'fill' ? (b.idle ? '有帳單再填' : '待填金額') : st.text;
+  const row = '<button class="row' + (st.k === 'zero' && !on ? ' muted' : '') + '" data-act="mrow" data-bank="' + esc(b.name) + '" aria-expanded="' + on + '"><span class="dot" style="background:' + esc(b.color) + '"></span>' +
+    '<span class="name">' + esc(b.name) + '</span><span class="amt num">' + (amount == null ? '—' : money(amount)) + '</span><span class="st ' + cls + '">' + esc(stText) + '</span></button>';
+  if (!on) return row;
   const canPay = amount != null && amount > 0;
   const paid = !!(bl && bl.paid) && canPay;
-  return '<div class="card' + (zero ? ' muted' : '') + '" id="card-' + cssId(b.name) + '" style="border-left-color:' + esc(b.color) + '">' +
-    (paid ? '<div class="stamp">已轉帳</div>' : '') +
-    '<div class="bank">' + esc(b.name) + (b.idle ? ' <span style="font-size:11px;color:var(--ink-soft);font-weight:400">閒置</span>' : '') + '</div>' +
-    '<div class="sub">' + sub + '</div>' +
-    '<div class="r2"><label class="sr" for="amt-' + cssId(b.name) + '">' + esc(b.name) + ' 金額</label>' +
-    '<input class="inp" id="amt-' + cssId(b.name) + '" type="number" inputmode="numeric" placeholder="輸入金額" value="' + (amount == null ? '' : amount) + '" data-change="amt" data-month="' + m + '" data-bank="' + esc(b.name) + '">' +
-    '<button class="btn ' + (paid ? 'on' : 'ghost') + '" data-act="toggle-paid" data-month="' + m + '" data-bank="' + esc(b.name) + '"' + (canPay ? '' : ' disabled') + '>' + (paid ? '✓ 已轉帳' : '標記已轉帳') + '</button></div></div>';
+  const id = 'medit-' + cssId(b.name);
+  const info = b.billDay + ' 號結帳' + (st.dl ? '・轉帳期限 ' + md(st.dl) : '') + '・沒刷就填 0';
+  return '<div class="acc-open' + (S.view.flash === b.name ? ' flash' : '') + '">' + row + '<div class="acc-body">' +
+    '<div class="medit"><button class="btn ghost pm" data-act="neg" data-input="' + id + '" aria-label="切換正負號（退款用）">±</button>' +
+    '<label class="sr" for="' + id + '">' + esc(b.name) + ' 金額</label><input class="inp" id="' + id + '" type="text" inputmode="numeric" autocomplete="off" placeholder="輸入金額" value="' + (amount == null ? '' : amount) + '" data-enter="msave" data-bank="' + esc(b.name) + '">' +
+    '<button class="btn" data-act="msave" data-bank="' + esc(b.name) + '">儲存</button></div>' +
+    '<div class="fill-note">' + esc(info) + '。退款或溢繳按「±」輸入負數</div>' +
+    '<div class="set-row"><div class="t"><div>已轉帳到扣款帳戶</div><div>' + (!canPay ? '先填金額才能標記' : !paid ? '轉完記得打開' : (bl.paidAt ? '標記於 ' + esc(String(bl.paidAt).slice(5, 16)) : '已標記')) + '</div></div>' +
+    '<button class="switch" role="switch" aria-checked="' + paid + '" aria-label="' + esc(b.name) + ' 已轉帳" data-act="toggle-paid" data-month="' + m + '" data-bank="' + esc(b.name) + '"' + (canPay ? '' : ' disabled') + '></button></div>' +
+    '</div></div>';
+}
+function monthListHtml(m) {
+  let seenIdle = false;
+  return monthRows(m).map((b) => {
+    const div = b.idle && !seenIdle ? '<div class="mdiv">閒置</div>' : '';
+    if (b.idle) seenIdle = true;
+    return div + monthRowHtml(m, b);
+  }).join('');
 }
 function monthHtml() {
   const m = S.view.month;
-  const list = banks().slice().sort((a, b) => (a.idle - b.idle) || byDay(a, b));
-  return monthHead(m) + '<main>' + list.map((b) => cardHtml(m, b)).join('') +
-    '<div class="foot">打完金額，離開欄位就會自動儲存；沒刷就填 0。按錯可以點下方提示的「復原」。</div></main>';
+  return monthHead(m) + '<main><div class="box acc mlist" id="mlist">' + monthListHtml(m) + '</div>' +
+    '<div class="foot">點一家展開，改完按「儲存」，會自動跳到下一家還沒填的。按錯可以點下方提示的「復原」。</div></main>';
 }
-function patchMonth(bank) {
+function patchMonth() {
   const m = S.view.month;
   const hd = document.getElementById('mhd');
   if (hd) hd.outerHTML = monthHead(m);
-  const b = bankOf(bank);
-  const el = document.getElementById('card-' + cssId(bank));
-  if (el && b) el.outerHTML = cardHtml(m, b);
+  const list = document.getElementById('mlist');
+  if (list) list.innerHTML = monthListHtml(m);
+}
+function saveMonth(bank) {
+  const m = S.view.month;
+  const input = document.getElementById('medit-' + cssId(bank));
+  if (!input) return;
+  const raw = input.value.trim().replace(/[,\s$]/g, '');
+  if (raw !== '' && !/^-?\d+(\.\d+)?$/.test(raw)) { toast('金額格式不正確'); input.focus(); return; }
+  const bl = billOf(m, bank);
+  const old = bl && bl.amount != null ? String(bl.amount) : '';
+  // 下一家：同月、還沒填、帳單已經到了的
+  const t = today();
+  const order = monthRows(m);
+  const idx = order.findIndex((b) => b.name === bank);
+  const next = order.slice(idx + 1).concat(order.slice(0, idx)).find((b) => b.name !== bank && !b.idle && status(m, b, t).k === 'fill');
+  S.view.open = next ? next.name : '';
+  S.view.flash = '';
+  if (raw === old) { patchMonth(); focusOpen(); return; }
+  doOp({ t: 'amount', month: m, bank, v: raw === '' ? '' : Number(raw) }, bank + (raw === '' ? ' 金額已清空' : ' 已存 ' + money(Number(raw))));
+  focusOpen();
+}
+function focusOpen() {
+  if (!S.view.open) return;
+  const el = document.getElementById('medit-' + cssId(S.view.open));
+  if (el) { el.focus(); el.closest('.acc-open').scrollIntoView({ block: 'nearest' }); }
 }
 
 // ===== 結帳日曆 =====
@@ -686,7 +724,10 @@ document.addEventListener('click', async (e) => {
   const a = el.dataset.act, month = el.dataset.month, bank = el.dataset.bank;
   if (a === 'tab') { S.tab = el.dataset.tab; go({ name: S.tab }); }
   else if (a === 'back') go({ name: S.tab });
-  else if (a === 'month') go({ name: 'month', month, bank, hl: !!bank });
+  else if (a === 'month') go({ name: 'month', month, bank, open: bank || '', flash: bank || '', hl: !!bank });
+  else if (a === 'mrow') { S.view.open = S.view.open === bank ? '' : bank; S.view.flash = ''; patchMonth(); if (S.view.open) focusOpen(); }
+  else if (a === 'msave') saveMonth(bank);
+  else if (a === 'neg') { const i = document.getElementById(el.dataset.input); if (i) { i.value = i.value.charAt(0) === '-' ? i.value.slice(1) : '-' + i.value; i.focus(); } }
   else if (a === 'calendar') go({ name: 'calendar' });
   else if (a === 'stats') go({ name: 'stats', year: el.dataset.year });
   else if (a === 'settings') go({ name: 'settings', sec: '' });
@@ -792,20 +833,14 @@ document.addEventListener('change', (e) => {
     patch('results', resultsHtml());
     return;
   }
-  if (el.dataset.change !== 'amt') return;
-  const raw = el.value.trim();
-  const bl = billOf(el.dataset.month, el.dataset.bank);
-  const old = bl && bl.amount != null ? String(bl.amount) : '';
-  if (raw === old) return;
-  if (raw !== '' && !isFinite(Number(raw))) { toast('金額格式不正確'); el.value = old; return; }
-  doOp({ t: 'amount', month: el.dataset.month, bank: el.dataset.bank, v: raw === '' ? '' : Number(raw) },
-    el.dataset.bank + (raw === '' ? ' 金額已清空' : ' 已存 ' + money(Number(raw))));
+  return;
 });
 
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return;
   const el = e.target;
   if (el.dataset.enter === 'save-fill') saveFill(el, el.dataset.month, el.dataset.bank);
+  else if (el.dataset.enter === 'msave') saveMonth(el.dataset.bank);
   else if (el.dataset.enter === 'save-token') saveToken();
   else if (el.dataset.change === 'amt' || el.dataset.input === 'amt') el.blur();
 });
@@ -888,7 +923,7 @@ async function loadRules() {
   // LINE 提醒連結：?go=month&m=2026-12&bank=台北富邦
   const q = new URLSearchParams(location.search);
   if (q.get('go') === 'month' && /^\d{4}-\d{2}$/.test(q.get('m') || '')) {
-    S.view = { name: 'month', month: q.get('m'), bank: q.get('bank') || '', hl: !!q.get('bank') };
+    S.view = { name: 'month', month: q.get('m'), bank: q.get('bank') || '', open: q.get('bank') || '', flash: q.get('bank') || '', hl: !!q.get('bank') };
     try { history.replaceState(null, '', location.pathname); } catch (e) {}
   }
   const cachedRules = ls.get(RULES_KEY, null);
