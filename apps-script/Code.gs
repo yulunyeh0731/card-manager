@@ -192,7 +192,7 @@ function startCheck() {
     var deadline = addDays_(bd, c.payDays);
     if (today < notify) return;                    // 帳單還沒寄到
     var mLabel = parseInt(b.month.split('-')[1], 10) + '月';
-    var link = appUrl ? '\n👉 ' + appUrl + '?go=month&m=' + b.month + '&bank=' + encodeURIComponent(b.bank) : '';
+    var link = appUrl ? '\n👉 ' + appUrl + (appUrl.indexOf('?') > -1 ? '&' : '?') + 'go=month&m=' + b.month + '&bank=' + encodeURIComponent(b.bank) + '&openExternalBrowser=1' : '';
 
     if (b.amount === null) {
       if (c.idle) {
