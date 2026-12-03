@@ -1,7 +1,7 @@
 import { api, queue, token, TokenError, ServerError } from './api.js';
 import { makeEngine } from './engine.js';
 
-const VERSION = '2.2';
+const VERSION = '2.3';
 const CACHE_KEY = 'cm_cache_v2';
 const RULES_KEY = 'cm_rules_v1';
 let E = null;   // 回饋計算引擎
@@ -19,7 +19,7 @@ const S = {
   logs: null,
   setupError: '',
   needSetup: false,
-  q: '', ch: '', amt: '', showAll: false, rec: {}, fixOpen: ''
+  q: '', ch: '', pay: 'card', amt: '', showAll: false, rec: {}, fixOpen: ''
 };
 const ls = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
@@ -401,7 +401,11 @@ function recordsHtml() {
   const t = today(), cur = curMonth();
   let h = '<header class="hd"><div class="hd-bar"><span class="hd-title">紀錄</span><button class="hd-gear" style="margin-left:auto" data-act="settings" aria-label="卡片與設定">' + ICON.gear + '</button></div></header><main>';
   if (E) {
-    const chName = (id) => id.charAt(0) === '#' ? '額度校正' : (E.chById[id] ? E.chById[id].name : id);
+    const chName = (id) => {
+      if (id.charAt(0) === '#') return '額度校正';
+      const sp = E.splitCh(id);
+      return (E.chById[sp.ch] ? E.chById[sp.ch].name : sp.ch) + (sp.pay !== 'card' ? '（' + (E.PAY_NAME[sp.pay] || sp.pay) + '）' : '');
+    };
     const short = (n) => n.replace('聯名卡', '').replace(/ ?卡$/, '');
     const cards = S.data.cards || [];
     const subs = S.data.subs || [];
@@ -427,7 +431,7 @@ function recordsHtml() {
       }).join('') +
       foldRow('subs', '固定扣款', subs.length ? subs.length + ' 筆・每月 ' + money(subs.reduce((x, y) => x + y.amount, 0)) : '還沒有', () => {
         const cardOpts = cards.filter((c) => E.cardByName[c.name]).map((c) => '<option>' + esc(c.name) + '</option>').join('');
-        const chOpts = E.channels.filter((c) => c.cat !== '海外實體').map((c) => '<option value="' + c.id + '">' + esc(c.name) + '</option>').join('');
+        const chOpts = E.channels.filter((c) => c.cat !== '海外實體' && !c.pay).map((c) => '<option value="' + c.id + '">' + esc(c.name) + '</option>').join('');
         return '<div class="box">' + (subs.length ? subs.map((x) => '<div class="set-row"><div class="t"><div>' + esc(x.name) + ' <span class="num">' + money(x.amount) + '</span></div><div>' + esc(short(x.card)) + '・每月 ' + x.day + ' 號・' + esc(chName(x.channel)) + (E.groupOf(x.card, x.channel) ? '・佔加碼額度' : '') + '</div></div><button class="btn ghost" data-act="sub-del" data-id="' + esc(x.id) + '">刪除</button></div>').join('') : '<div class="log">還沒有固定扣款</div>') + '</div>' +
           '<details class="box add"><summary>＋ 新增固定扣款</summary>' +
           '<label class="field" for="subName">名稱</label><input class="txt" id="subName" placeholder="例如 AI 訂閱">' +
@@ -704,11 +708,27 @@ function resultsHtml() {
   const amt = Number(S.amt);
   if (!S.ch) return '<div class="q-empty">選一個通路、輸入金額，就會算出該刷哪張。</div>';
   if (!(amt > 0)) return '<div class="q-empty">輸入金額就會開始算。</div>';
-  const res = E.compute({ channelId: S.ch, amount: amt, cards: S.data.cards, plans: plans(), ledger: S.data.ledger, subs: S.data.subs, today: today(), promoOn });
+  const args = { channelId: S.ch, amount: amt, cards: S.data.cards, plans: plans(), ledger: S.data.ledger, subs: S.data.subs, today: today(), promoOn, pay: S.pay };
+  const res = E.compute(args);
+  const split = E.suggestSplit(args);
   if (!res.length) return '<div class="q-empty">沒有可以推薦的卡片。</div>';
   const shown = S.showAll ? res : res.slice(0, 3);
   const bankColor = (n) => { const b = bankOf(n); return b ? b.color : '#8A7F70'; };
-  let h = '<div class="sec" style="margin-top:16px">' + esc(E.chById[S.ch].name) + ' ' + money(amt) + '：各卡回饋由高到低</div>';
+  const short = (n) => n.replace('聯名卡', '').replace(/ ?卡$/, '');
+  let h = '<div class="sec" style="margin-top:16px">' + esc(E.chById[S.ch].name) + (S.pay !== 'card' ? '（' + esc(E.PAY_NAME[S.pay]) + '）' : '') + ' ' + money(amt) + '：各卡回饋由高到低</div>';
+  // 海外：只在標題下統一提醒一次
+  const ch = E.chById[S.ch];
+  if (ch.overseas) {
+    const top = res[0];
+    let tip = '';
+    if (top.fee) tip = '海外交易：刷卡另付 ' + E.fee + '% 手續費（約 ' + money(top.fee) + '，每張卡都一樣），第一名扣掉後實拿約 ' + ((top.net - top.fee) / amt * 100).toFixed(1) + '%。';
+    else if (S.pay !== 'card') tip = '用' + E.PAY_NAME[S.pay] + '付款，算國內台幣交易，不用付海外手續費。';
+    if (ch.tip && S.pay === 'card') tip += ch.tip;
+    if (tip) h += '<div class="q-tip">' + esc(tip) + '</div>';
+  }
+  if (split) h += '<div class="split"><div class="sp-t">可以分兩次結帳的話，這樣刷比較多</div>' +
+    [['①', split.a], ['②', split.b]].map(([n, x]) => '<div class="sp-r"><span>' + n + ' ' + esc(short(x.card)) + '</span><span class="num">' + money(x.amount) + '・' + x.rate.toFixed(1) + '%</span><button class="btn ghost sp-b" data-act="use-split" data-card="' + esc(x.card) + '" data-amt="' + x.amount + '">記這筆</button></div>').join('') +
+    '<div class="sp-s">合計約 ' + money(split.total) + '，比全刷第一名多 ' + money(split.total - split.single) + '。刷完一筆按「記這筆」，金額會自動換成剩下的。</div></div>';
   h += shown.map((r, i) => '<div class="res' + (i === 0 ? ' top' : '') + '"><div class="res-h"><span class="rk" style="background:' + esc(bankColor(r.bank)) + '">' + (i + 1) + '</span><span class="nm">' + esc(r.card) + '</span><span class="rt num">' + r.rate.toFixed(1) + '%</span></div>' +
     '<div class="res-s"><span>' + esc(r.unit) + '</span><span class="num">約 ' + money(r.net) + '</span></div>' +
     r.notes.map((n) => '<div class="' + (n.w ? 'nw' : 'ni') + '">' + esc(n.t) + '</div>').join('') +
@@ -724,15 +744,16 @@ function queryHtml() {
     '<div class="q-plans">' + planSelectsHtml() + '</div></header><main>' +
     '<label class="field" for="qSearch">在哪裡刷</label><div class="q-search"><input class="txt" id="qSearch" type="search" autocomplete="off" placeholder="搜尋通路，例如 酷澎、全聯、Agoda" value="' + esc(S.q) + '" data-input="q"><div id="sug">' + sugHtml() + '</div></div>' +
     '<div class="field" style="margin-top:10px">最近用過</div><div class="rcs">' + recent + '</div>' +
+    '<div class="field" style="margin-top:10px">怎麼付</div><div class="rcs">' + [['card', '刷卡'], ['linepay', 'LINE Pay'], ['jkopay', '街口'], ['taishinpay', '台新Pay']].map(([k, n]) => '<button class="rc' + (S.pay === k ? ' on' : '') + '" data-act="paym" data-pay="' + k + '" aria-pressed="' + (S.pay === k) + '">' + n + '</button>').join('') + '</div>' +
     '<label class="field" for="qAmt">金額</label><input class="txt num" id="qAmt" type="number" inputmode="numeric" placeholder="輸入金額" value="' + esc(S.amt) + '" data-input="amt">' +
     '<div id="results">' + resultsHtml() + '</div>' +
     '<div class="foot" style="margin-top:14px">規則更新於 ' + esc(E.rules.version) + '。標示「還沒查證」的是我還沒確認過的規則，結果僅供參考。</div></main>';
 }
-function useCard(cardName) {
-  const amt = Number(S.amt);
-  const op = { t: 'txn', id: uid(), date: ymd(today()), card: cardName, channel: S.ch, amount: amt, source: '查卡' };
+function useCard(cardName, part) {
+  const amt = part || Number(S.amt);
+  const op = { t: 'txn', id: uid(), date: ymd(today()), card: cardName, channel: S.ch + (S.pay !== 'card' ? '@' + S.pay : ''), amount: amt, source: '查卡' };
   pushRecent(S.ch);
-  S.amt = ''; S.showAll = false;
+  S.amt = part ? String(Math.max(0, Number(S.amt) - part) || '') : ''; S.showAll = false;   // 拆單記完第一筆，金額自動換成剩下的
   doOp(op, '已記一筆：' + cardName.replace(/聯名卡$|卡$/, '') + ' ' + money(amt), true, { t: 'deltxn', id: op.id });
 }
 
@@ -796,12 +817,16 @@ document.addEventListener('click', async (e) => {
   else if (a === 'save-token') saveToken();
   else if (a === 'pick-ch') {
     if (el.dataset.miss && S.q.trim()) queue.add({ t: 'missing', v: S.q.trim().slice(0, 40) });
-    S.ch = el.dataset.ch; S.q = E.chById[S.ch].name; S.showAll = false;
+    const picked = E.chById[el.dataset.ch];
+    if (picked.pay) { S.pay = picked.pay; S.ch = 'domestic'; } else S.ch = picked.id;   // 搜尋「LINE Pay」＝一般店家用 LINE Pay 付
+    S.q = E.chById[S.ch].name; S.showAll = false;
     render();
     const amt = document.getElementById('qAmt');
     if (amt && !S.amt) amt.focus();
   }
   else if (a === 'use') useCard(el.dataset.card);
+  else if (a === 'use-split') useCard(el.dataset.card, Number(el.dataset.amt));
+  else if (a === 'paym') { S.pay = el.dataset.pay; S.showAll = false; render(); }
   else if (a === 'rec') { S.rec[el.dataset.key] = !S.rec[el.dataset.key]; render(); }
   else if (a === 'fix-open') { S.fixOpen = S.fixOpen === el.dataset.g ? '' : el.dataset.g; render(); const i = document.getElementById('fix-' + S.fixOpen); if (i) i.focus(); }
   else if (a === 'led-del') {

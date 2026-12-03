@@ -5,7 +5,8 @@
   --line:#E0DAD2; --line-soft:#EFEAE3; --stamp:#B23A2E;
 }
 *{ box-sizing:border-box; min-width:0; }
-html,body{ margin:0; padding:0; }
+html,body{ margin:0; padding:0; touch-action:manipulation; }
+button,a,input,select,label{ touch-action:manipulation; }
 body{
   background:var(--bg); color:var(--ink);
   font-family:-apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Segoe UI", sans-serif;
@@ -254,3 +255,10 @@ details.add summary{ font-size:14px; }
 .mdiv{ display:flex; align-items:center; gap:8px; font-size:11px; color:var(--ink-soft); padding:12px 0 6px; letter-spacing:.1em; }
 .mdiv::after{ content:""; flex:1; height:1px; background:var(--line); }
 .mlist .row:has(+ .mdiv), .mlist .acc-open:has(+ .mdiv){ border-bottom:none; }
+.split{ background:#F6EEE3; border:1px solid #E8DCCB; border-radius:12px; padding:10px 14px; margin:8px 0 10px; }
+.split .sp-t{ font-size:13px; font-weight:700; color:var(--accent-deep); margin-bottom:6px; }
+.split .sp-r{ display:flex; align-items:center; gap:8px; font-size:14px; padding:4px 0; }
+.split .sp-r span:first-child{ flex:1; }
+.split .sp-b{ height:32px; padding:0 10px; font-size:12px; }
+.split .sp-s{ font-size:12px; color:var(--ink-soft); margin-top:6px; line-height:1.5; }
+.q-tip{ font-size:12px; color:var(--ink-soft); line-height:1.6; background:var(--paper); border:1px dashed var(--line); border-radius:10px; padding:8px 12px; margin:6px 0 10px; }

@@ -31,14 +31,39 @@ export function makeEngine(rules) {
   const promos = rules.promos || [];
   const dstr = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 
-  // ---- 領券／登錄活動 ----
-  function promoRate(p, channelId) {
+  // 刷卡紀錄的通路可能寫成「通路@付款方式」，例如 shopee@linepay
+  const PAY_NAME = { card: '刷卡', linepay: 'LINE Pay', jkopay: '街口支付', taishinpay: '台新Pay' };
+  function splitCh(s) {
+    const i = String(s).indexOf('@');
+    return i < 0 ? { ch: String(s), pay: 'card' } : { ch: String(s).slice(0, i), pay: String(s).slice(i + 1) };
+  }
+
+  // 某張卡在「這個通路 + 這種付款方式」適用哪條規則
+  function ruleFor(c, chId, pay) {
+    const mr = c.rules[chId] || null;
+    if (!pay || pay === 'card') return { rule: mr };
+    const pr = (c.pay && c.pay[pay]) || null;
+    if (pr && pr.ch && pr.ch[chId]) return { rule: pr.ch[chId] };
+    if (mr && mr.any) return { rule: mr };            // 不限付款方式的加碼
+    if (mr && mr.r === 0) return { rule: mr };        // 本來就沒回饋的通路（超商等）
+    if (pr && (pr.r != null || pr.x || pr.n)) {
+      const rest = Object.assign({}, pr); delete rest.ch;
+      return { rule: rest };
+    }
+    return { rule: null, lost: !!(mr && (mr.r || mr.x)) };
+  }
+
+  // ---- 領券活動 ----
+  function promoRate(p, chId, pay) {
+    const ch = chById[chId];
+    if (p.pay) return pay === p.pay && !(ch && ch.overseas) ? p.x : 0;   // 綁某種支付才有的券
+    if (pay && pay !== 'card') return 0;
     if (p.ch === '*') {
       const c = cardByName[p.card];
-      const r = c && c.rules[channelId];
-      return r && r.r === 0 ? 0 : p.x;          // 本來就沒回饋的通路不算
+      const r = c && c.rules[chId];
+      return r && r.r === 0 ? 0 : p.x;
     }
-    return (p.ch && p.ch[channelId]) || 0;
+    return (p.ch && p.ch[chId]) || 0;
   }
   function periodOf(p, dateStr) {
     const ym = String(dateStr).slice(0, 7);
@@ -57,15 +82,18 @@ export function makeEngine(rules) {
       if (e.card !== p.card || periodOf(p, e.date) !== per) return;
       const a = Number(e.amount) || 0;
       if (p.min && a < p.min) return;
-      used += a * promoRate(p, e.channel) / 100;
+      const sp = splitCh(e.channel);
+      used += a * promoRate(p, sp.ch, sp.pay) / 100;
     });
     used = Math.round(used);
     return { promo: p, used, remaining: Math.max(0, p.cap - used) };
   }
 
-  function groupOf(cardName, channelId) {
+  function groupOf(cardName, channel) {
     const c = cardByName[cardName];
-    const r = c && c.rules[channelId];
+    if (!c) return null;
+    const sp = splitCh(channel);
+    const r = ruleFor(c, sp.ch, sp.pay).rule;
     return r && r.g ? r.g : null;
   }
 
@@ -102,14 +130,15 @@ export function makeEngine(rules) {
   }
 
   // 算出每張卡這筆的實拿回饋，由高到低
-  function compute({ channelId, amount, cards, plans, ledger, subs, today, promoOn }) {
+  function compute({ channelId, amount, cards, plans, ledger, subs, today, promoOn, pay }) {
     const ch = chById[channelId];
     if (!ch || !(amount > 0)) return [];
+    pay = pay || 'card';
     const usageCache = {};
     const dim = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
-    const todayStr = today.getFullYear() + '-' + pad(today.getMonth() + 1) + '-' + pad(today.getDate());
+    const todayStr = dstr(today);
     const in31 = new Date(today); in31.setDate(in31.getDate() + 31);
-    const in31Str = in31.getFullYear() + '-' + pad(in31.getMonth() + 1) + '-' + pad(in31.getDate());
+    const in31Str = dstr(in31);
     const out = [];
     const live = activePromos(today);
 
@@ -117,60 +146,74 @@ export function makeEngine(rules) {
       if (sheetCard.recommend === false) return;
       const c = cardByName[sheetCard.name];
       if (!c) return;
-      const rule = c.rules[ch.id] || null;
-      const base = ch.overseas && c.ob != null ? c.ob : c.base;
+      if (pay === 'taishinpay' && c.bank !== '台新銀行') return;   // 台新Pay 只能綁台新的卡
+      const rf = ruleFor(c, ch.id, pay);
+      const rule = rf.rule;
+      const viaWallet = pay !== 'card' && ch.overseas;   // 在國外用台灣的電子支付付款：卡片是被台灣的支付業者扣台幣，算國內交易
+      const base = ch.overseas && c.ob != null && !viaWallet ? c.ob : c.base;
       const notes = [];
       const warn = (t) => notes.push({ t, w: true });
       const info = (t) => notes.push({ t, w: false });
-      let reward, label;
+      // 逐筆捨去：floor＝無條件捨去、round＝四捨五入；沒設定的銀行是整期合計，不用處理
+      const rnd = (v) => (c.round === 'floor' ? Math.floor(v + 1e-9) : c.round === 'round' ? Math.round(v) : v);
+      let raw = 0, reward = 0, capLeft = null, mainRate = base;
 
       if (rule && rule.min && amount < rule.min) {
         const lo = rule.lo != null ? rule.lo : base;
-        reward = amount * lo / 100;
+        mainRate = lo; raw = amount * lo / 100; reward = rnd(raw);
         warn('單筆未滿 ' + fmtMoney(rule.min) + '，只有 ' + lo + '%');
       } else if (rule && rule.r != null) {
-        reward = amount * rule.r / 100;
-        label = rule.r + '%';
+        mainRate = rule.r; raw = amount * rule.r / 100; reward = rnd(raw);
+        if (rule.add) { mainRate += rule.add; raw += amount * rule.add / 100; reward += amount * rule.add / 100; }  // 整期合計的加碼，不逐筆捨去
       } else if (rule && rule.x) {
         const b = rule.b != null ? rule.b : base;
         const u = usageCache[rule.g] || (usageCache[rule.g] = usage(rule.g, ledger, subs, today));
         const hi = Math.min(amount, u.remaining);
-        reward = amount * b / 100 + hi * rule.x / 100;
+        mainRate = b + rule.x;
+        raw = amount * b / 100 + hi * rule.x / 100;
+        reward = rnd(amount * b / 100) + rnd(hi * rule.x / 100);
         if (hi >= amount) info(u.group.label + '剩 ' + fmtMoney(u.remaining) + '，這筆全額 ' + (b + rule.x) + '%');
-        else if (hi > 0) warn(u.group.label + '只剩 ' + fmtMoney(u.remaining) + '，超出的 ' + fmtMoney(amount - hi) + ' 只有 ' + b + '%');
+        else if (hi > 0) { capLeft = hi; warn(u.group.label + '只剩 ' + fmtMoney(u.remaining) + '，超出的 ' + fmtMoney(amount - hi) + ' 只有 ' + b + '%'); }
         else warn(u.group.label + '本月已用完，只有 ' + b + '%');
         if (u.group.basis === 'posting' && today.getDate() >= dim - 2) warn('月底了：這張按入帳日算，這筆可能算進下個月的額度');
       } else {
-        reward = amount * base / 100;
+        raw = amount * base / 100; reward = rnd(raw);
+        if (rf.lost) warn('用' + PAY_NAME[pay] + '付，這家的加碼通常不算，先估基本 ' + base + '%');
       }
 
       live.forEach((p) => {
         if (p.card !== c.name) return;
-        const rate = promoRate(p, ch.id);
+        const rate = promoRate(p, ch.id, pay);
         if (!rate) return;
         const tag = p.c ? '（尚未查證）' : '';
         if (!(promoOn && promoOn(p))) {
-          if (p.min && amount < p.min) return;   // 這筆本來就不夠格，不用提醒
-          info('「' + p.label + '」領券／登錄後可再加 ' + rate + '%（到 ' + md(p.until) + '）' + tag);
+          if (p.min && amount < p.min) return;
+          info('「' + p.label + '」領券後可再加 ' + rate + '%（到 ' + md(p.until) + '）' + tag);
           return;
         }
         if (p.min && amount < p.min) { warn('單筆未滿 ' + fmtMoney(p.min) + '，沒有「' + p.label + '」加碼'); return; }
         const u = promoUsage(p, ledger, today);
         const want = amount * rate / 100;
         const got = Math.min(want, u.remaining);
-        reward += got;
+        raw += got; reward += rnd(got);
         if (got >= want) info('含「' + p.label + '」加碼 ' + rate + '%' + tag);
         else if (got > 0) warn('「' + p.label + '」本期加碼只剩 ' + fmtMoney(u.remaining) + ' 回饋' + tag);
         else warn('「' + p.label + '」本期加碼已用完' + tag);
       });
+
+      // 小額被捨去的提醒
+      if (c.round && raw > 0 && raw - reward >= 0.5) {
+        const how = c.round === 'floor' ? '逐筆無條件捨去' : '逐筆四捨五入';
+        if (reward <= 0) warn('金額太小拿不到點數（' + how + '；' + mainRate + '% 要刷 ' + fmtMoney(Math.ceil(100 / mainRate)) + ' 以上才有 1 點）');
+        else warn(how + '，這筆實拿 ' + reward + ' 點（沒捨去是 ' + (Math.round(raw * 10) / 10) + '）');
+      }
 
       if (rule && rule.p) {
         const cur = plans && plans[c.name];
         if (cur === rule.p) info('今日方案「' + rule.p + '」已適用');
         else warn('要先切到「' + rule.p + '」' + (cur ? '（目前是「' + cur + '」）' : '') + '，沒切只有 ' + c.base + '%');
       }
-      const f = ch.overseas ? amount * fee / 100 : 0;   // 手續費只提醒、不扣：同一商家每張卡都一樣，不影響排名
-      if (f) info('另付海外手續費 ' + fee + '%（約 ' + fmtMoney(f) + '），每張卡都一樣');
+      const f = ch.overseas && !viaWallet && !(rule && rule.nofee) ? amount * fee / 100 : 0;   // 手續費不扣、不逐張提醒，由畫面統一提醒一次
       if (rule && rule.n) (rule.r === 0 || rule.c ? warn : info)(rule.n + (rule.c ? '（尚未查證）' : ''));
       if (rule && rule.until) {
         if (rule.until < todayStr) warn('這條規則 ' + md(rule.until) + ' 已到期，結果可能不準');
@@ -179,11 +222,25 @@ export function makeEngine(rules) {
       if (rule && rule.c && !rule.n) warn('這條規則還沒查證，僅供參考');
       else if (c.c && c.n && !(rule && rule.c)) warn(c.n + '（尚未查證）');
 
-      const net = reward;
-      out.push({ card: c.name, bank: c.bank, unit: c.unit, net, rate: net / amount * 100, notes, warns: notes.filter((x) => x.w).length });
+      out.push({ card: c.name, bank: c.bank, unit: c.unit, net: reward, rate: reward / amount * 100, capLeft, fee: f, notes, warns: notes.filter((x) => x.w).length });
     });
     return out.sort((a, b) => (b.net - a.net) || (a.warns - b.warns));
   }
 
-  return { rules, channels: rules.channels, chById, cardByName, groups: rules.groups, groupOf, usage, search, compute, activePromos, promoUsage, promoRate };
+  // 第一名的加碼額度只剩一部分時，看拆兩筆刷會不會比較多
+  function suggestSplit(args) {
+    const res = compute(args);
+    const top = res[0];
+    if (!top || !top.capLeft || top.capLeft < 100 || args.amount - top.capLeft < 100) return null;
+    const first = compute(Object.assign({}, args, { amount: top.capLeft })).find((r) => r.card === top.card);
+    const fake = { card: top.card, channel: args.channelId + (args.pay && args.pay !== 'card' ? '@' + args.pay : ''), amount: top.capLeft, date: dstr(args.today) };
+    const rest = args.amount - top.capLeft;
+    const second = compute(Object.assign({}, args, { amount: rest, ledger: (args.ledger || []).concat([fake]) }))[0];
+    if (!first || !second) return null;
+    const total = first.net + second.net;
+    if (total <= top.net + 1) return null;
+    return { a: { card: top.card, amount: top.capLeft, net: first.net, rate: first.rate }, b: { card: second.card, amount: rest, net: second.net, rate: second.rate }, total, single: top.net };
+  }
+
+  return { rules, channels: rules.channels, chById, cardByName, groups: rules.groups, fee, groupOf, usage, search, compute, suggestSplit, activePromos, promoUsage, promoRate, splitCh, PAY_NAME };
 }

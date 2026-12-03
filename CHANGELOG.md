@@ -5,6 +5,21 @@
 
 ---
 
+## 2026-12-03 — v2.3 ／ rules 2026-12-03h — 付款方式、小額捨去、拆單建議、通路擴充到 109 個
+
+**影響範圍**：前端（index.html、js/app.js、js/engine.js、css/app.css、sw.js）+ rules.json，**Apps Script 不用重新部署**
+
+- 選卡新增「怎麼付」：刷卡（含 Apple Pay）／LINE Pay／街口／台新Pay。電子支付付款時，多數指定通路加碼不算（App 會提醒）；街口卡精選不限付款方式；台新Pay 只列台新的卡；在國外用電子支付算國內台幣交易、免手續費。刷卡紀錄的通路記成「通路@付款方式」。
+- 小額捨去：台新逐筆無條件捨去、永豐基本回饋逐筆四捨五入，App 顯示實拿點數，太小拿不到點會提醒。
+- 拆單建議：第一名加碼額度不夠時，建議分兩筆刷；按「記這筆」後金額自動換成剩下的。
+- 海外手續費改成在結果上方統一提醒一次（含第一名扣手續費後實拿），不再每張卡重複。
+- 通路從 51 個增加到 109 個：Yahoo、博客來、東森、SHEIN、Olive Young；Hotels.com、Expedia、易遊網、雄獅、可樂、東南；17 家航空；Suica／PASMO／ICOCA、WOWPASS、Grab、台鐵、計程車；Canva、Notion、Perplexity、Cursor、KKBOX、CATCHPLAY+；PlayStation、Garena、MyCard、GASH、遊戲橘子；萊爾富、OK、餐廳、屈臣氏、寶雅、IKEA、UNIQLO、電影院、寬宏、年代。
+- 規則依官網補齊：Richart 各方案完整清單（含 Amazon，原本漏掉）；CUBE 各方案；星展精選；聯邦 3% 清單（家樂福改為有 1%）；街口卡精選清單已查證、期限到 2027/6/30，日本 PayPay 改為 2%＋免手續費。
+- 修正：快速點兩下不會再放大畫面。
+- 引擎：規則新增 any（不限付款方式）、pay（電子支付規則）、round（逐筆捨去）、add（不捨去的加碼）、nofee（免手續費）、通路 tip（提醒）。
+
+---
+
 ## 2026-12-03 — v2.2 — 我領的券、行動支付通路、依官網校正規則
 
 **影響範圍**：前端（index.html、js/app.js、js/engine.js、sw.js）+ rules.json，**Apps Script 不用重新部署**
