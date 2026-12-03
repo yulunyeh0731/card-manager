@@ -1,0 +1,1368 @@
+{
+ "version": "2026-12-03c",
+ "note": "由 Claude 維護。c=待查證，until=規則到期日，g=加碼額度群組",
+ "fee": 1.5,
+ "channels": [
+  {
+   "id": "shopee",
+   "name": "蝦皮",
+   "cat": "國內網購",
+   "alias": [
+    "shopee",
+    "蝦皮購物"
+   ],
+   "overseas": false
+  },
+  {
+   "id": "coupang",
+   "name": "酷澎",
+   "cat": "國內網購",
+   "alias": [
+    "coupang"
+   ],
+   "overseas": false
+  },
+  {
+   "id": "momo",
+   "name": "momo",
+   "cat": "國內網購",
+   "alias": [
+    "momo購物",
+    "富邦媒"
+   ],
+   "overseas": false
+  },
+  {
+   "id": "pchome",
+   "name": "PChome",
+   "cat": "國內網購",
+   "alias": [
+    "pchome24h",
+    "網家"
+   ],
+   "overseas": false
+  },
+  {
+   "id": "taobao",
+   "name": "淘寶",
+   "cat": "海外網購",
+   "alias": [
+    "taobao",
+    "天貓",
+    "tmall"
+   ],
+   "overseas": true
+  },
+  {
+   "id": "amazon",
+   "name": "Amazon",
+   "cat": "海外網購",
+   "alias": [
+    "亞馬遜",
+    "amazonjp",
+    "日亞",
+    "美亞"
+   ],
+   "overseas": true
+  },
+  {
+   "id": "iherb",
+   "name": "iHerb",
+   "cat": "海外網購",
+   "alias": [],
+   "overseas": true
+  },
+  {
+   "id": "ubereats",
+   "name": "Uber Eats",
+   "cat": "外送",
+   "alias": [
+    "ubereats",
+    "uber",
+    "優食"
+   ],
+   "overseas": false
+  },
+  {
+   "id": "foodpanda",
+   "name": "foodpanda",
+   "cat": "外送",
+   "alias": [
+    "熊貓",
+    "panda"
+   ],
+   "overseas": false
+  },
+  {
+   "id": "mcd",
+   "name": "麥當勞",
+   "cat": "速食",
+   "alias": [
+    "mcdonalds",
+    "mcd",
+    "麥當當"
+   ],
+   "overseas": false
+  },
+  {
+   "id": "kfc",
+   "name": "肯德基",
+   "cat": "速食",
+   "alias": [
+    "kfc"
+   ],
+   "overseas": false
+  },
+  {
+   "id": "mos",
+   "name": "摩斯漢堡",
+   "cat": "速食",
+   "alias": [
+    "mos",
+    "摩斯"
+   ],
+   "overseas": false
+  },
+  {
+   "id": "uber",
+   "name": "Uber 叫車",
+   "cat": "交通",
+   "alias": [
+    "uber",
+    "優步",
+    "叫車"
+   ],
+   "overseas": false
+  },
+  {
+   "id": "thsr",
+   "name": "高鐵",
+   "cat": "交通",
+   "alias": [
+    "台灣高鐵",
+    "thsr"
+   ],
+   "overseas": false
+  },
+  {
+   "id": "pxmart",
+   "name": "全聯",
+   "cat": "超市",
+   "alias": [
+    "pxmart",
+    "全聯福利中心"
+   ],
+   "overseas": false
+  },
+  {
+   "id": "carrefour",
+   "name": "家樂福",
+   "cat": "超市",
+   "alias": [
+    "carrefour"
+   ],
+   "overseas": false
+  },
+  {
+   "id": "711",
+   "name": "7-ELEVEN",
+   "cat": "超商",
+   "alias": [
+    "711",
+    "seven",
+    "小七",
+    "統一超商"
+   ],
+   "overseas": false
+  },
+  {
+   "id": "family",
+   "name": "全家",
+   "cat": "超商",
+   "alias": [
+    "familymart",
+    "全家便利商店"
+   ],
+   "overseas": false
+  },
+  {
+   "id": "cpc",
+   "name": "中油",
+   "cat": "加油",
+   "alias": [
+    "cpc",
+    "台灣中油",
+    "加油站"
+   ],
+   "overseas": false
+  },
+  {
+   "id": "skm",
+   "name": "新光三越",
+   "cat": "百貨",
+   "alias": [
+    "skm",
+    "新光"
+   ],
+   "overseas": false
+  },
+  {
+   "id": "fe",
+   "name": "遠東百貨",
+   "cat": "百貨",
+   "alias": [
+    "遠百",
+    "sogo",
+    "遠東sogo"
+   ],
+   "overseas": false
+  },
+  {
+   "id": "cosmed",
+   "name": "康是美",
+   "cat": "藥妝",
+   "alias": [
+    "cosmed"
+   ],
+   "overseas": false
+  },
+  {
+   "id": "agoda",
+   "name": "Agoda",
+   "cat": "訂房",
+   "alias": [
+    "安可達"
+   ],
+   "overseas": true
+  },
+  {
+   "id": "booking",
+   "name": "Booking.com",
+   "cat": "訂房",
+   "alias": [
+    "booking",
+    "繽客"
+   ],
+   "overseas": true
+  },
+  {
+   "id": "tripcom",
+   "name": "Trip.com",
+   "cat": "旅遊",
+   "alias": [
+    "trip",
+    "攜程",
+    "ctrip"
+   ],
+   "overseas": true
+  },
+  {
+   "id": "klook",
+   "name": "Klook",
+   "cat": "旅遊",
+   "alias": [
+    "客路"
+   ],
+   "overseas": false
+  },
+  {
+   "id": "kkday",
+   "name": "KKday",
+   "cat": "旅遊",
+   "alias": [
+    "kkday"
+   ],
+   "overseas": false
+  },
+  {
+   "id": "airbnb",
+   "name": "Airbnb",
+   "cat": "訂房",
+   "alias": [
+    "airbnb"
+   ],
+   "overseas": true
+  },
+  {
+   "id": "netflix",
+   "name": "Netflix",
+   "cat": "影音",
+   "alias": [
+    "網飛",
+    "nf"
+   ],
+   "overseas": true
+  },
+  {
+   "id": "disney",
+   "name": "Disney+",
+   "cat": "影音",
+   "alias": [
+    "disney",
+    "迪士尼"
+   ],
+   "overseas": true
+  },
+  {
+   "id": "youtube",
+   "name": "YouTube Premium",
+   "cat": "影音",
+   "alias": [
+    "youtube",
+    "yt"
+   ],
+   "overseas": true
+  },
+  {
+   "id": "spotify",
+   "name": "Spotify",
+   "cat": "影音",
+   "alias": [
+    "spotify"
+   ],
+   "overseas": true
+  },
+  {
+   "id": "chatgpt",
+   "name": "ChatGPT",
+   "cat": "AI 訂閱",
+   "alias": [
+    "openai",
+    "gpt"
+   ],
+   "overseas": true
+  },
+  {
+   "id": "claude",
+   "name": "Claude",
+   "cat": "AI 訂閱",
+   "alias": [
+    "anthropic"
+   ],
+   "overseas": true
+  },
+  {
+   "id": "gemini",
+   "name": "Google One／Gemini",
+   "cat": "AI 訂閱",
+   "alias": [
+    "googleone",
+    "gemini"
+   ],
+   "overseas": true
+  },
+  {
+   "id": "appstore",
+   "name": "App Store",
+   "cat": "App／遊戲",
+   "alias": [
+    "apple",
+    "icloud",
+    "蘋果"
+   ],
+   "overseas": true
+  },
+  {
+   "id": "googleplay",
+   "name": "Google Play",
+   "cat": "App／遊戲",
+   "alias": [
+    "googleplay",
+    "谷歌"
+   ],
+   "overseas": true
+  },
+  {
+   "id": "steam",
+   "name": "Steam",
+   "cat": "App／遊戲",
+   "alias": [
+    "steam"
+   ],
+   "overseas": true
+  },
+  {
+   "id": "nintendo",
+   "name": "Nintendo eShop",
+   "cat": "App／遊戲",
+   "alias": [
+    "任天堂",
+    "switch",
+    "eshop"
+   ],
+   "overseas": true
+  },
+  {
+   "id": "kktix",
+   "name": "KKTIX",
+   "cat": "售票",
+   "alias": [
+    "kktix"
+   ],
+   "overseas": false
+  },
+  {
+   "id": "tixcraft",
+   "name": "拓元售票",
+   "cat": "售票",
+   "alias": [
+    "tixcraft",
+    "拓元"
+   ],
+   "overseas": false
+  },
+  {
+   "id": "jp",
+   "name": "日本實體",
+   "cat": "海外實體",
+   "alias": [
+    "日本",
+    "japan",
+    "東京",
+    "大阪",
+    "沖繩",
+    "京都",
+    "北海道"
+   ],
+   "overseas": true
+  },
+  {
+   "id": "kr",
+   "name": "韓國實體",
+   "cat": "海外實體",
+   "alias": [
+    "韓國",
+    "korea",
+    "首爾",
+    "釜山"
+   ],
+   "overseas": true
+  },
+  {
+   "id": "th",
+   "name": "泰國實體",
+   "cat": "海外實體",
+   "alias": [
+    "泰國",
+    "thailand",
+    "曼谷",
+    "清邁"
+   ],
+   "overseas": true
+  },
+  {
+   "id": "sg",
+   "name": "新加坡實體",
+   "cat": "海外實體",
+   "alias": [
+    "新加坡",
+    "singapore"
+   ],
+   "overseas": true
+  },
+  {
+   "id": "us",
+   "name": "美國實體",
+   "cat": "海外實體",
+   "alias": [
+    "美國",
+    "usa"
+   ],
+   "overseas": true
+  },
+  {
+   "id": "eu",
+   "name": "歐洲實體",
+   "cat": "海外實體",
+   "alias": [
+    "歐洲",
+    "europe",
+    "挪威",
+    "波蘭",
+    "法國",
+    "德國",
+    "義大利",
+    "英國"
+   ],
+   "overseas": true
+  },
+  {
+   "id": "ovs",
+   "name": "其他國家實體",
+   "cat": "海外實體",
+   "alias": [
+    "海外",
+    "國外",
+    "其他國家"
+   ],
+   "overseas": true
+  },
+  {
+   "id": "domestic",
+   "name": "國內一般消費",
+   "cat": "類別",
+   "alias": [
+    "一般",
+    "國內",
+    "實體店",
+    "餐廳"
+   ],
+   "overseas": false
+  },
+  {
+   "id": "ovsonline",
+   "name": "海外網購（其他網站）",
+   "cat": "類別",
+   "alias": [
+    "海外網購",
+    "國外網站"
+   ],
+   "overseas": true
+  },
+  {
+   "id": "insurance",
+   "name": "保費",
+   "cat": "類別",
+   "alias": [
+    "保險",
+    "保費"
+   ],
+   "overseas": false
+  }
+ ],
+ "cards": [
+  {
+   "name": "星展傳說對決聯名卡",
+   "bank": "星展銀行",
+   "unit": "現金積點",
+   "basis": "txn",
+   "base": 1,
+   "rules": {
+    "shopee": {
+     "x": 9,
+     "g": "dbs_select",
+     "until": "2026-12-31"
+    },
+    "taobao": {
+     "x": 9,
+     "g": "dbs_select",
+     "until": "2026-12-31"
+    },
+    "appstore": {
+     "x": 9,
+     "g": "dbs_select",
+     "until": "2026-12-31"
+    },
+    "googleplay": {
+     "x": 9,
+     "g": "dbs_select",
+     "until": "2026-12-31"
+    },
+    "steam": {
+     "x": 9,
+     "g": "dbs_select",
+     "until": "2026-12-31"
+    },
+    "nintendo": {
+     "x": 9,
+     "g": "dbs_select",
+     "until": "2026-12-31"
+    },
+    "netflix": {
+     "x": 9,
+     "g": "dbs_select",
+     "until": "2026-12-31"
+    },
+    "disney": {
+     "x": 9,
+     "g": "dbs_select",
+     "until": "2026-12-31"
+    },
+    "youtube": {
+     "x": 9,
+     "g": "dbs_select",
+     "until": "2026-12-31"
+    },
+    "kktix": {
+     "x": 9,
+     "g": "dbs_select",
+     "until": "2026-12-31"
+    },
+    "tixcraft": {
+     "x": 9,
+     "g": "dbs_select",
+     "until": "2026-12-31"
+    },
+    "ubereats": {
+     "x": 9,
+     "g": "dbs_select",
+     "until": "2026-12-31"
+    },
+    "foodpanda": {
+     "x": 9,
+     "g": "dbs_select",
+     "until": "2026-12-31"
+    },
+    "mos": {
+     "x": 9,
+     "g": "dbs_select",
+     "until": "2026-12-31"
+    },
+    "mcd": {
+     "b": 0,
+     "x": 9,
+     "g": "dbs_select",
+     "until": "2026-12-31",
+     "n": "直接刷實體卡只有 9%（小額支付特店沒有 1% 基本回饋）"
+    },
+    "kfc": {
+     "b": 0,
+     "x": 9,
+     "g": "dbs_select",
+     "until": "2026-12-31",
+     "n": "直接刷實體卡只有 9%（小額支付特店沒有 1% 基本回饋）"
+    },
+    "spotify": {
+     "x": 9,
+     "g": "dbs_select",
+     "until": "2026-12-31",
+     "c": true,
+     "n": "官網仍列在精選通路，但有部落格說下半年已刪除"
+    },
+    "jp": {
+     "x": 4,
+     "g": "dbs_overseas",
+     "n": "限當地幣別實體消費"
+    },
+    "kr": {
+     "x": 4,
+     "g": "dbs_overseas",
+     "n": "限當地幣別實體消費"
+    },
+    "th": {
+     "x": 4,
+     "g": "dbs_overseas",
+     "n": "限當地幣別實體消費"
+    },
+    "sg": {
+     "x": 4,
+     "g": "dbs_overseas",
+     "n": "限當地幣別實體消費"
+    },
+    "us": {
+     "x": 4,
+     "g": "dbs_overseas",
+     "n": "限當地幣別實體消費"
+    },
+    "eu": {
+     "x": 4,
+     "g": "dbs_overseas",
+     "n": "限當地幣別實體消費"
+    }
+   }
+  },
+  {
+   "name": "星展饗樂生活卡",
+   "bank": "星展銀行",
+   "unit": "活利積分",
+   "basis": "txn",
+   "base": 0,
+   "c": true,
+   "n": "這張以情境優惠為主（威秀、王品等），一般消費回饋很低",
+   "rules": {}
+  },
+  {
+   "name": "聯邦 LINE Bank 聯名卡",
+   "bank": "聯邦銀行",
+   "unit": "現金回饋，次月 15 日折抵帳單",
+   "basis": "posting",
+   "base": 1,
+   "ob": 2.5,
+   "rules": {
+    "711": {
+     "r": 0,
+     "n": "超商、超市、速食不算一般消費，沒有回饋"
+    },
+    "family": {
+     "r": 0,
+     "n": "超商、超市、速食不算一般消費，沒有回饋"
+    },
+    "pxmart": {
+     "r": 0,
+     "n": "超商、超市、速食不算一般消費，沒有回饋"
+    },
+    "carrefour": {
+     "r": 0,
+     "n": "超商、超市、速食不算一般消費，沒有回饋"
+    },
+    "mcd": {
+     "r": 0,
+     "n": "超商、超市、速食不算一般消費，沒有回饋"
+    },
+    "kfc": {
+     "r": 0,
+     "n": "超商、超市、速食不算一般消費，沒有回饋"
+    },
+    "shopee": {
+     "x": 3,
+     "g": "union_online",
+     "until": "2027-07-31"
+    },
+    "coupang": {
+     "x": 3,
+     "g": "union_online",
+     "until": "2027-07-31"
+    },
+    "momo": {
+     "x": 3,
+     "g": "union_online",
+     "until": "2027-07-31"
+    },
+    "pchome": {
+     "x": 3,
+     "g": "union_online",
+     "until": "2027-07-31"
+    },
+    "taobao": {
+     "x": 3,
+     "g": "union_online",
+     "until": "2027-07-31"
+    },
+    "kktix": {
+     "x": 3,
+     "g": "union_online",
+     "until": "2027-07-31"
+    },
+    "tixcraft": {
+     "x": 3,
+     "g": "union_online",
+     "until": "2027-07-31"
+    },
+    "netflix": {
+     "x": 3,
+     "g": "union_online",
+     "until": "2027-07-31",
+     "c": true,
+     "n": "影音／遊戲加碼的適用範圍以聯邦官網清單為準"
+    },
+    "disney": {
+     "x": 3,
+     "g": "union_online",
+     "until": "2027-07-31",
+     "c": true,
+     "n": "影音／遊戲加碼的適用範圍以聯邦官網清單為準"
+    },
+    "youtube": {
+     "x": 3,
+     "g": "union_online",
+     "until": "2027-07-31",
+     "c": true,
+     "n": "影音／遊戲加碼的適用範圍以聯邦官網清單為準"
+    },
+    "spotify": {
+     "x": 3,
+     "g": "union_online",
+     "until": "2027-07-31",
+     "c": true,
+     "n": "影音／遊戲加碼的適用範圍以聯邦官網清單為準"
+    },
+    "steam": {
+     "x": 3,
+     "g": "union_online",
+     "until": "2027-07-31",
+     "c": true,
+     "n": "影音／遊戲加碼的適用範圍以聯邦官網清單為準"
+    },
+    "appstore": {
+     "x": 3,
+     "g": "union_online",
+     "until": "2027-07-31",
+     "c": true,
+     "n": "影音／遊戲加碼的適用範圍以聯邦官網清單為準"
+    },
+    "googleplay": {
+     "x": 3,
+     "g": "union_online",
+     "until": "2027-07-31",
+     "c": true,
+     "n": "影音／遊戲加碼的適用範圍以聯邦官網清單為準"
+    },
+    "nintendo": {
+     "x": 3,
+     "g": "union_online",
+     "until": "2027-07-31",
+     "c": true,
+     "n": "影音／遊戲加碼的適用範圍以聯邦官網清單為準"
+    },
+    "insurance": {
+     "r": 1
+    }
+   }
+  },
+  {
+   "name": "渣打 LINE Bank 聯名卡",
+   "bank": "渣打銀行",
+   "unit": "現金回饋",
+   "basis": "posting",
+   "base": 1,
+   "ob": 1,
+   "rules": {
+    "711": {
+     "r": 0,
+     "n": "超商、超市、速食不算一般消費，沒有回饋"
+    },
+    "family": {
+     "r": 0,
+     "n": "超商、超市、速食不算一般消費，沒有回饋"
+    },
+    "pxmart": {
+     "r": 0,
+     "n": "超商、超市、速食不算一般消費，沒有回饋"
+    },
+    "carrefour": {
+     "r": 0,
+     "n": "超商、超市、速食不算一般消費，沒有回饋"
+    },
+    "mcd": {
+     "r": 0,
+     "n": "超商、超市、速食不算一般消費，沒有回饋"
+    },
+    "kfc": {
+     "r": 0,
+     "n": "超商、超市、速食不算一般消費，沒有回饋"
+    },
+    "insurance": {
+     "r": 1
+    }
+   }
+  },
+  {
+   "name": "台新 Richart 卡",
+   "bank": "台新銀行",
+   "unit": "台新Point",
+   "basis": "posting",
+   "base": 0.3,
+   "plans": [
+    "數趣刷",
+    "玩旅刷",
+    "天天刷",
+    "好饗刷",
+    "大筆刷",
+    "Pay著刷",
+    "Chill刷",
+    "假日刷"
+   ],
+   "rules": {
+    "shopee": {
+     "r": 3.3,
+     "p": "數趣刷"
+    },
+    "coupang": {
+     "r": 3.3,
+     "p": "數趣刷"
+    },
+    "momo": {
+     "r": 3.3,
+     "p": "數趣刷"
+    },
+    "pchome": {
+     "r": 3.3,
+     "p": "數趣刷"
+    },
+    "taobao": {
+     "r": 3.3,
+     "p": "數趣刷"
+    },
+    "iherb": {
+     "r": 3.3,
+     "p": "數趣刷"
+    },
+    "steam": {
+     "r": 3.3,
+     "p": "數趣刷"
+    },
+    "netflix": {
+     "r": 3.3,
+     "p": "數趣刷"
+    },
+    "disney": {
+     "r": 3.3,
+     "p": "數趣刷"
+    },
+    "chatgpt": {
+     "r": 3.3,
+     "p": "數趣刷"
+    },
+    "jp": {
+     "r": 3.3,
+     "p": "玩旅刷"
+    },
+    "kr": {
+     "r": 3.3,
+     "p": "玩旅刷"
+    },
+    "th": {
+     "r": 3.3,
+     "p": "玩旅刷"
+    },
+    "sg": {
+     "r": 3.3,
+     "p": "玩旅刷"
+    },
+    "us": {
+     "r": 3.3,
+     "p": "玩旅刷"
+    },
+    "eu": {
+     "r": 3.3,
+     "p": "玩旅刷"
+    },
+    "ovs": {
+     "r": 3.3,
+     "p": "玩旅刷"
+    },
+    "agoda": {
+     "r": 3.3,
+     "p": "玩旅刷"
+    },
+    "booking": {
+     "r": 3.3,
+     "p": "玩旅刷"
+    },
+    "tripcom": {
+     "r": 3.3,
+     "p": "玩旅刷"
+    },
+    "klook": {
+     "r": 3.3,
+     "p": "玩旅刷"
+    },
+    "kkday": {
+     "r": 3.3,
+     "p": "玩旅刷"
+    },
+    "airbnb": {
+     "r": 3.3,
+     "p": "玩旅刷"
+    },
+    "pxmart": {
+     "r": 3.3,
+     "p": "天天刷",
+     "c": true,
+     "n": "天天刷的通路清單以台新官網為準"
+    },
+    "carrefour": {
+     "r": 3.3,
+     "p": "天天刷",
+     "c": true,
+     "n": "天天刷的通路清單以台新官網為準"
+    },
+    "cosmed": {
+     "r": 3.3,
+     "p": "天天刷",
+     "c": true,
+     "n": "天天刷的通路清單以台新官網為準"
+    },
+    "ubereats": {
+     "r": 3.3,
+     "p": "好饗刷",
+     "c": true,
+     "n": "好饗刷是否含外送，以台新官網為準"
+    },
+    "foodpanda": {
+     "r": 3.3,
+     "p": "好饗刷",
+     "c": true,
+     "n": "好饗刷是否含外送，以台新官網為準"
+    },
+    "skm": {
+     "r": 3.3,
+     "p": "大筆刷",
+     "c": true,
+     "n": "大筆刷的百貨清單以台新官網為準"
+    },
+    "fe": {
+     "r": 3.3,
+     "p": "大筆刷",
+     "c": true,
+     "n": "大筆刷的百貨清單以台新官網為準"
+    },
+    "insurance": {
+     "r": 1.3
+    }
+   }
+  },
+  {
+   "name": "台新街口聯名卡",
+   "bank": "台新銀行",
+   "unit": "街口幣",
+   "basis": "posting",
+   "base": 1,
+   "rules": {
+    "klook": {
+     "r": 3.5,
+     "until": "2026-12-31",
+     "c": true,
+     "n": "精選通路加碼每月有沒有上限，待查證"
+    },
+    "kkday": {
+     "r": 3.5,
+     "until": "2026-12-31",
+     "c": true,
+     "n": "精選通路加碼每月有沒有上限，待查證"
+    },
+    "agoda": {
+     "r": 3.5,
+     "until": "2026-12-31",
+     "c": true,
+     "n": "精選通路加碼每月有沒有上限，待查證"
+    },
+    "airbnb": {
+     "r": 3.5,
+     "until": "2026-12-31",
+     "c": true,
+     "n": "精選通路加碼每月有沒有上限，待查證"
+    },
+    "kr": {
+     "r": 3.5,
+     "until": "2026-12-31",
+     "c": true,
+     "n": "精選通路加碼每月有沒有上限，待查證"
+    },
+    "thsr": {
+     "r": 3.5,
+     "until": "2026-12-31",
+     "c": true,
+     "n": "精選通路加碼每月有沒有上限，待查證"
+    },
+    "uber": {
+     "r": 3.5,
+     "until": "2026-12-31",
+     "c": true,
+     "n": "精選通路加碼每月有沒有上限，待查證"
+    },
+    "skm": {
+     "r": 3.5,
+     "until": "2026-12-31",
+     "c": true,
+     "n": "精選通路加碼每月有沒有上限，待查證"
+    },
+    "fe": {
+     "r": 3.5,
+     "until": "2026-12-31",
+     "c": true,
+     "n": "精選通路加碼每月有沒有上限，待查證"
+    },
+    "cosmed": {
+     "r": 3.5,
+     "until": "2026-12-31",
+     "c": true,
+     "n": "精選通路加碼每月有沒有上限，待查證"
+    },
+    "ubereats": {
+     "r": 3.5,
+     "until": "2026-12-31",
+     "c": true,
+     "n": "精選通路加碼每月有沒有上限，待查證"
+    },
+    "foodpanda": {
+     "r": 3.5,
+     "until": "2026-12-31",
+     "c": true,
+     "n": "精選通路加碼每月有沒有上限，待查證"
+    },
+    "711": {
+     "r": 0,
+     "n": "超商要綁街口支付付款才有 1%，直接刷卡沒有回饋"
+    },
+    "family": {
+     "r": 0,
+     "n": "超商要綁街口支付付款才有 1%，直接刷卡沒有回饋"
+    },
+    "appstore": {
+     "r": 0,
+     "n": "Apple 媒體服務要綁街口支付才有 1%"
+    },
+    "jp": {
+     "r": 1,
+     "n": "日本只有用街口支付 PayPay 才有 3.5%"
+    }
+   }
+  },
+  {
+   "name": "台北富邦 J 卡",
+   "bank": "台北富邦",
+   "unit": "現金回饋",
+   "basis": "posting",
+   "base": 1,
+   "c": true,
+   "n": "一般消費回饋率尚未查證",
+   "rules": {
+    "jp": {
+     "r": 6,
+     "min": 1000,
+     "c": true,
+     "n": "單筆滿千、需登錄且限量，每月加碼上限待查證"
+    },
+    "kr": {
+     "r": 6,
+     "min": 1000,
+     "c": true,
+     "n": "單筆滿千、需登錄且限量，每月加碼上限待查證"
+    },
+    "th": {
+     "r": 6,
+     "min": 1000,
+     "c": true,
+     "n": "單筆滿千、需登錄且限量，每月加碼上限待查證"
+    }
+   }
+  },
+  {
+   "name": "台北富邦 momo 卡",
+   "bank": "台北富邦",
+   "unit": "現金回饋",
+   "basis": "posting",
+   "base": 1,
+   "rules": {
+    "momo": {
+     "r": 3,
+     "n": "momo 通路回饋是 mo幣"
+    },
+    "insurance": {
+     "r": 0.5
+    }
+   }
+  },
+  {
+   "name": "國泰世華 CUBE 卡",
+   "bank": "國泰世華",
+   "unit": "小樹點",
+   "basis": "posting",
+   "base": 0.3,
+   "plans": [
+    "玩數位",
+    "樂饗購",
+    "趣旅行",
+    "集精選",
+    "固定回饋"
+   ],
+   "rules": {
+    "taobao": {
+     "r": 3,
+     "p": "玩數位",
+     "c": true,
+     "n": "此通路是否在「玩數位」清單內，以國泰官網為準"
+    },
+    "amazon": {
+     "r": 3,
+     "p": "玩數位",
+     "c": true,
+     "n": "此通路是否在「玩數位」清單內，以國泰官網為準"
+    },
+    "iherb": {
+     "r": 3,
+     "p": "玩數位",
+     "c": true,
+     "n": "此通路是否在「玩數位」清單內，以國泰官網為準"
+    },
+    "netflix": {
+     "r": 3,
+     "p": "玩數位",
+     "c": true,
+     "n": "此通路是否在「玩數位」清單內，以國泰官網為準"
+    },
+    "disney": {
+     "r": 3,
+     "p": "玩數位",
+     "c": true,
+     "n": "此通路是否在「玩數位」清單內，以國泰官網為準"
+    },
+    "youtube": {
+     "r": 3,
+     "p": "玩數位",
+     "c": true,
+     "n": "此通路是否在「玩數位」清單內，以國泰官網為準"
+    },
+    "spotify": {
+     "r": 3,
+     "p": "玩數位",
+     "c": true,
+     "n": "此通路是否在「玩數位」清單內，以國泰官網為準"
+    },
+    "chatgpt": {
+     "r": 3,
+     "p": "玩數位"
+    },
+    "claude": {
+     "r": 3,
+     "p": "玩數位"
+    },
+    "gemini": {
+     "r": 3,
+     "p": "玩數位"
+    },
+    "appstore": {
+     "r": 3,
+     "p": "玩數位",
+     "c": true,
+     "n": "此通路是否在「玩數位」清單內，以國泰官網為準"
+    },
+    "googleplay": {
+     "r": 3,
+     "p": "玩數位",
+     "c": true,
+     "n": "此通路是否在「玩數位」清單內，以國泰官網為準"
+    },
+    "steam": {
+     "r": 3,
+     "p": "玩數位",
+     "c": true,
+     "n": "此通路是否在「玩數位」清單內，以國泰官網為準"
+    },
+    "nintendo": {
+     "r": 3,
+     "p": "玩數位",
+     "c": true,
+     "n": "此通路是否在「玩數位」清單內，以國泰官網為準"
+    },
+    "ubereats": {
+     "r": 3,
+     "p": "樂饗購",
+     "c": true,
+     "n": "此通路是否在「樂饗購」清單內，以國泰官網為準"
+    },
+    "foodpanda": {
+     "r": 3,
+     "p": "樂饗購",
+     "c": true,
+     "n": "此通路是否在「樂饗購」清單內，以國泰官網為準"
+    },
+    "skm": {
+     "r": 3,
+     "p": "樂饗購",
+     "c": true,
+     "n": "此通路是否在「樂饗購」清單內，以國泰官網為準"
+    },
+    "fe": {
+     "r": 3,
+     "p": "樂饗購",
+     "c": true,
+     "n": "此通路是否在「樂饗購」清單內，以國泰官網為準"
+    },
+    "jp": {
+     "r": 3,
+     "p": "趣旅行"
+    },
+    "kr": {
+     "r": 3,
+     "p": "趣旅行"
+    },
+    "th": {
+     "r": 3,
+     "p": "趣旅行"
+    },
+    "sg": {
+     "r": 3,
+     "p": "趣旅行"
+    },
+    "us": {
+     "r": 3,
+     "p": "趣旅行"
+    },
+    "eu": {
+     "r": 3,
+     "p": "趣旅行"
+    },
+    "ovs": {
+     "r": 3,
+     "p": "趣旅行"
+    },
+    "agoda": {
+     "r": 3,
+     "p": "趣旅行"
+    },
+    "booking": {
+     "r": 3,
+     "p": "趣旅行"
+    },
+    "tripcom": {
+     "r": 3,
+     "p": "趣旅行"
+    },
+    "klook": {
+     "r": 3,
+     "p": "趣旅行"
+    },
+    "kkday": {
+     "r": 3,
+     "p": "趣旅行"
+    },
+    "airbnb": {
+     "r": 3,
+     "p": "趣旅行"
+    },
+    "711": {
+     "r": 2,
+     "p": "集精選"
+    },
+    "family": {
+     "r": 2,
+     "p": "集精選"
+    },
+    "pxmart": {
+     "r": 2,
+     "p": "集精選"
+    },
+    "carrefour": {
+     "r": 2,
+     "p": "集精選"
+    },
+    "cpc": {
+     "r": 2,
+     "p": "集精選"
+    }
+   },
+   "level": 2
+  },
+  {
+   "name": "永豐 DAWAY 卡",
+   "bank": "永豐銀行",
+   "unit": "現金回饋",
+   "basis": "posting",
+   "base": 0.5,
+   "c": true,
+   "n": "LINE Pay 舊戶回饋率待查證",
+   "rules": {}
+  }
+ ],
+ "groups": [
+  {
+   "id": "dbs_select",
+   "card": "星展傳說對決聯名卡",
+   "label": "星展精選加碼",
+   "cap": 5555,
+   "basis": "txn",
+   "note": "加碼每月上限 500 點，約可刷 $5,555",
+   "how": "月曆月，按消費日計算・每月 1 號重置・加碼約 2 個月後入帳"
+  },
+  {
+   "id": "dbs_overseas",
+   "card": "星展傳說對決聯名卡",
+   "label": "星展海外加碼",
+   "cap": 12500,
+   "basis": "txn",
+   "note": "海外實體加碼每月上限 500 點，約可刷 $12,500",
+   "how": "月曆月，按消費日計算・每月 1 號重置・跟精選加碼分開算"
+  },
+  {
+   "id": "union_online",
+   "card": "聯邦 LINE Bank 聯名卡",
+   "label": "聯邦網購加碼",
+   "cap": 10000,
+   "basis": "posting",
+   "note": "加碼每月上限 $300，約可刷 $10,000；按入帳日計算",
+   "how": "月曆月，按入帳日計算（月底刷的可能算到下個月）・每月 1 號重置・回饋次月 15 日折抵帳單"
+  }
+ ]
+}
