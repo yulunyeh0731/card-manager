@@ -1,9 +1,9 @@
 // 讓 App 沒網路也打得開，同時確保每次打開都是最新版。
 // 做法：先抓網路上的最新檔案，1.5 秒內沒回應或沒網路，就用手機裡上次存的版本。
 // 只處理 App 本身的檔案；帳單資料由 App 自己存在手機上，不經過這裡。
-const CACHE = 'cm-shell-v2.4';
+const CACHE = 'cm-shell-v2.5';
 const SHELL = [
-  './', './index.html', './css/app.css?v=2.4', './js/app.js?v=2.4', './js/api.js', './js/engine.js', './rules.json',
+  './', './index.html', './css/app.css?v=2.5', './js/app.js?v=2.5', './js/api.js', './js/engine.js', './rules.json',
   './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png'
 ];
 

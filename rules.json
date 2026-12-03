@@ -1,5 +1,5 @@
 {
- "version": "2026-12-03j",
+ "version": "2026-12-03k",
  "note": "由 Claude 維護。c=待查證，until=規則到期日，g=加碼額度群組，any=不限付款方式，pay=用行動支付付款時的規則，round=逐筆捨去方式，promos=容易領的券",
  "fee": 1.5,
  "channels": [
@@ -173,7 +173,8 @@
     "小七",
     "統一超商"
    ],
-   "overseas": false
+   "overseas": false,
+   "tip": "用台新Pay 付，Richart（Pay著刷）3.8%；用街口付，街口卡 1%。"
   },
   {
    "id": "family",
@@ -183,7 +184,8 @@
     "familymart",
     "全家便利商店"
    ],
-   "overseas": false
+   "overseas": false,
+   "tip": "用台新Pay 付，Richart（Pay著刷）3.8%；用街口付，街口卡 1%。"
   },
   {
    "id": "cpc",
@@ -204,7 +206,8 @@
     "skm",
     "新光"
    ],
-   "overseas": false
+   "overseas": false,
+   "tip": "用台新Pay 付，Richart（Pay著刷）3.8%。"
   },
   {
    "id": "fe",
@@ -224,7 +227,8 @@
    "alias": [
     "cosmed"
    ],
-   "overseas": false
+   "overseas": false,
+   "tip": "用台新Pay 付，Richart（Pay著刷）3.8%。"
   },
   {
    "id": "agoda",
@@ -1033,7 +1037,8 @@
     "ikea",
     "宜家"
    ],
-   "overseas": false
+   "overseas": false,
+   "tip": "用台新Pay 付，Richart（Pay著刷）3.8%。"
   },
   {
    "id": "uniqlo",

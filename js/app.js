@@ -1,7 +1,7 @@
 import { api, queue, token, TokenError, ServerError } from './api.js';
 import { makeEngine } from './engine.js';
 
-const VERSION = '2.4';
+const VERSION = '2.5';
 const CACHE_KEY = 'cm_cache_v2';
 const RULES_KEY = 'cm_rules_v1';
 let E = null;   // 回饋計算引擎
@@ -729,6 +729,9 @@ function resultsHtml() {
     else if (S.pay !== 'card') tip = '用' + E.PAY_NAME[S.pay] + '付款，算國內台幣交易，不用付海外手續費。';
     if (ch.tip && S.pay === 'card') tip += ch.tip;
     if (tip) h += '<div class="q-tip">' + esc(tip) + '</div>';
+  } else if (ch.tip && S.pay === 'card') {
+    // 國內：換個付款方式回饋差很多的通路，刷卡時提醒一次（那張卡可能排不進前面）
+    h += '<div class="q-tip">' + esc(ch.tip) + '</div>';
   }
   if (split) h += '<div class="split"><div class="sp-t">可以分兩次結帳的話，這樣刷比較多</div>' +
     [['①', split.a], ['②', split.b]].map(([n, x]) => '<div class="sp-r"><span>' + n + ' ' + esc(short(x.card)) + '</span><span class="num">' + money(x.amount) + '・' + x.rate.toFixed(1) + '%</span><button class="btn ghost sp-b" data-act="use-split" data-card="' + esc(x.card) + '" data-amt="' + x.amount + '">記這筆</button></div>').join('') +

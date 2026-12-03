@@ -5,6 +5,14 @@
 
 ---
 
+## 2026-12-03 — v2.5 ／ rules 2026-12-03k — 國內通路的付款方式提醒
+
+**影響範圍**：前端（index.html、js/app.js、sw.js）+ rules.json，**Apps Script 不用重新部署**
+
+- 選卡：國內通路也會在結果上方提醒「換個付款方式比較多」。7-ELEVEN、全家：用台新Pay 付 Richart 3.8%、用街口付街口卡 1%；新光三越、康是美、IKEA：用台新Pay 付 Richart 3.8%。（原本刷卡查詢時 Richart 只有 0.3%，排不進前面，看不到這個條件）
+
+---
+
 ## 2026-12-03 — v2.4 ／ rules 2026-12-03j — 方案標籤、額度標籤、券校正、提示精簡、清除鈕
 
 **影響範圍**：前端（index.html、js/app.js、js/engine.js、css/app.css、sw.js）+ rules.json，**Apps Script 不用重新部署**
