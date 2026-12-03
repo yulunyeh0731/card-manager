@@ -28,6 +28,40 @@ export function makeEngine(rules) {
   const groupById = {};
   rules.groups.forEach((g) => { groupById[g.id] = g; });
   const fee = rules.fee || 1.5;
+  const promos = rules.promos || [];
+  const dstr = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+
+  // ---- 領券／登錄活動 ----
+  function promoRate(p, channelId) {
+    if (p.ch === '*') {
+      const c = cardByName[p.card];
+      const r = c && c.rules[channelId];
+      return r && r.r === 0 ? 0 : p.x;          // 本來就沒回饋的通路不算
+    }
+    return (p.ch && p.ch[channelId]) || 0;
+  }
+  function periodOf(p, dateStr) {
+    const ym = String(dateStr).slice(0, 7);
+    if (p.per !== 'quarter') return ym;
+    return ym.slice(0, 4) + '-Q' + (Math.floor((+ym.slice(5, 7) - 1) / 3) + 1);
+  }
+  function activePromos(today) {
+    const t = dstr(today);
+    return promos.filter((p) => (!p.from || p.from <= t) && p.until >= t);
+  }
+  // 本期已拿多少加碼回饋（依刷卡紀錄）
+  function promoUsage(p, ledger, today) {
+    const per = periodOf(p, dstr(today));
+    let used = 0;
+    (ledger || []).forEach((e) => {
+      if (e.card !== p.card || periodOf(p, e.date) !== per) return;
+      const a = Number(e.amount) || 0;
+      if (p.min && a < p.min) return;
+      used += a * promoRate(p, e.channel) / 100;
+    });
+    used = Math.round(used);
+    return { promo: p, used, remaining: Math.max(0, p.cap - used) };
+  }
 
   function groupOf(cardName, channelId) {
     const c = cardByName[cardName];
@@ -68,7 +102,7 @@ export function makeEngine(rules) {
   }
 
   // 算出每張卡這筆的實拿回饋，由高到低
-  function compute({ channelId, amount, cards, plans, ledger, subs, today }) {
+  function compute({ channelId, amount, cards, plans, ledger, subs, today, promoOn }) {
     const ch = chById[channelId];
     if (!ch || !(amount > 0)) return [];
     const usageCache = {};
@@ -77,6 +111,7 @@ export function makeEngine(rules) {
     const in31 = new Date(today); in31.setDate(in31.getDate() + 31);
     const in31Str = in31.getFullYear() + '-' + pad(in31.getMonth() + 1) + '-' + pad(in31.getDate());
     const out = [];
+    const live = activePromos(today);
 
     (cards || []).forEach((sheetCard) => {
       if (sheetCard.recommend === false) return;
@@ -90,8 +125,9 @@ export function makeEngine(rules) {
       let reward, label;
 
       if (rule && rule.min && amount < rule.min) {
-        reward = amount * base / 100;
-        warn('單筆未滿 ' + fmtMoney(rule.min) + '，只有 ' + base + '%');
+        const lo = rule.lo != null ? rule.lo : base;
+        reward = amount * lo / 100;
+        warn('單筆未滿 ' + fmtMoney(rule.min) + '，只有 ' + lo + '%');
       } else if (rule && rule.r != null) {
         reward = amount * rule.r / 100;
         label = rule.r + '%';
@@ -107,6 +143,26 @@ export function makeEngine(rules) {
       } else {
         reward = amount * base / 100;
       }
+
+      live.forEach((p) => {
+        if (p.card !== c.name) return;
+        const rate = promoRate(p, ch.id);
+        if (!rate) return;
+        const tag = p.c ? '（尚未查證）' : '';
+        if (!(promoOn && promoOn(p))) {
+          if (p.min && amount < p.min) return;   // 這筆本來就不夠格，不用提醒
+          info('「' + p.label + '」領券／登錄後可再加 ' + rate + '%（到 ' + md(p.until) + '）' + tag);
+          return;
+        }
+        if (p.min && amount < p.min) { warn('單筆未滿 ' + fmtMoney(p.min) + '，沒有「' + p.label + '」加碼'); return; }
+        const u = promoUsage(p, ledger, today);
+        const want = amount * rate / 100;
+        const got = Math.min(want, u.remaining);
+        reward += got;
+        if (got >= want) info('含「' + p.label + '」加碼 ' + rate + '%' + tag);
+        else if (got > 0) warn('「' + p.label + '」本期加碼只剩 ' + fmtMoney(u.remaining) + ' 回饋' + tag);
+        else warn('「' + p.label + '」本期加碼已用完' + tag);
+      });
 
       if (rule && rule.p) {
         const cur = plans && plans[c.name];
@@ -129,5 +185,5 @@ export function makeEngine(rules) {
     return out.sort((a, b) => (b.net - a.net) || (a.warns - b.warns));
   }
 
-  return { rules, channels: rules.channels, chById, cardByName, groups: rules.groups, groupOf, usage, search, compute };
+  return { rules, channels: rules.channels, chById, cardByName, groups: rules.groups, groupOf, usage, search, compute, activePromos, promoUsage, promoRate };
 }

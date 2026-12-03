@@ -5,6 +5,24 @@
 
 ---
 
+## 2026-12-03 — v2.2 — 我領的券、行動支付通路、依官網校正規則
+
+**影響範圍**：前端（index.html、js/app.js、js/engine.js、sw.js）+ rules.json，**Apps Script 不用重新部署**
+
+- 新功能「我領的券」（設定）：容易領的券打開才算進選卡、紀錄頁顯示券的剩餘額度；每月重領的券下個月自動關閉；沒打開時選卡提醒「領券可再加 X%」。目前收：Richart LINE Pay 券 +1.5%（每月上限 500 點，到 12/31）。限量登錄活動不收。
+- 選卡新增可搜尋「LINE Pay」「街口支付」「台新Pay」（別名 lp、賴、街口、jko、台新pay）
+- CUBE：依官方清單重寫。玩數位補上蝦皮、momo、PChome、酷澎；移除 Amazon、iHerb、Steam、任天堂；趣旅行補 Uber、高鐵；LINE Pay 不在任何方案（0.3%）
+- 聯邦 LINE Bank：YouTube、App Store、Google Play 不在 3% 加碼清單（改回 1%）；Netflix、Disney+、Spotify、Steam、任天堂已查證
+- Richart：刪除全聯；新增 Claude（數趣刷）、台新Pay／超商用台新Pay 3.8%、LINE Pay 2.3%（Pay著刷）；外送、百貨、家樂福、康是美已查證；淘寶待查證
+- 富邦 J 卡：日韓 3% 無上限（限量登錄的加碼不收）；一般 1% 已查證
+- 富邦 momo 卡：momo 站內 3% 上限調為每期 2,000 mo幣（到 2027/1 帳單）
+- 永豐 DAWAY：LINE Pay 舊戶 2%（加碼每期上限 300 點，需 DAWAY GO），回饋單位 LINE POINTS
+- 星展：Spotify 仍在精選（已查證）；LINE Pay 已移出精選
+- 街口卡：精選加碼上限約 $40 萬；2026 精選通路清單仍待查證
+- 引擎：支援券的加碼與上限（月／季）、未滿門檻時的回饋率
+
+---
+
 ## 2026-12-03 — v2.1 — 月份明細改成點開編輯、歷史帳單更明顯
 
 **影響範圍**：只有前端（index.html、css/app.css、js/app.js、sw.js），**Apps Script 不用重新部署**

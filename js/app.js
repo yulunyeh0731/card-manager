@@ -1,7 +1,7 @@
 import { api, queue, token, TokenError, ServerError } from './api.js';
 import { makeEngine } from './engine.js';
 
-const VERSION = '2.0';
+const VERSION = '2.2';
 const CACHE_KEY = 'cm_cache_v2';
 const RULES_KEY = 'cm_rules_v1';
 let E = null;   // 回饋計算引擎
@@ -418,6 +418,13 @@ function recordsHtml() {
         (open ? '<div class="fill-in"><label class="sr" for="fix-' + g.id + '">' + esc(g.label) + ' 實際已累積</label><input class="inp" id="fix-' + g.id + '" type="number" inputmode="numeric" placeholder="銀行 App 顯示的本月累積"><button class="btn" data-act="fix" data-g="' + g.id + '">校正</button></div><div class="fill-note">' + esc(g.note) + '</div>' : '') +
         '</div>';
     }).join('') +
+      myPromos().filter(promoOn).map((p) => {
+        const u = E.promoUsage(p, S.data.ledger, t);
+        return '<div class="quota"><div class="qh"><span class="l">' + esc(p.label) + '</span><span class="v num">剩 ' + money(u.remaining) + ' 回饋</span></div>' +
+          '<div class="qbar"><i style="width:' + Math.min(100, Math.round(u.used / p.cap * 100)) + '%"></i></div>' +
+          '<div class="qs"><span>' + (p.per === 'quarter' ? '本季' : '本月') + '已拿 ' + money(u.used) + ' / ' + money(p.cap) + ' 加碼回饋</span></div>' +
+          '<div class="qhow">' + esc(p.how) + '・到 ' + esc(p.until.slice(5).replace('-', '/')) + '</div></div>';
+      }).join('') +
       foldRow('subs', '固定扣款', subs.length ? subs.length + ' 筆・每月 ' + money(subs.reduce((x, y) => x + y.amount, 0)) : '還沒有', () => {
         const cardOpts = cards.filter((c) => E.cardByName[c.name]).map((c) => '<option>' + esc(c.name) + '</option>').join('');
         const chOpts = E.channels.filter((c) => c.cat !== '海外實體').map((c) => '<option value="' + c.id + '">' + esc(c.name) + '</option>').join('');
@@ -586,6 +593,7 @@ function statsHtml() {
 const SETTINGS = [
   { id: 'banks', title: '銀行與閒置' },
   { id: 'cards', title: '我的卡片與推薦' },
+  { id: 'promos', title: '我領的券' },
   { id: 'rules', title: '回饋規則' },
   { id: 'token', title: '連線金鑰' },
   { id: 'log', title: '修改紀錄' }
@@ -594,6 +602,7 @@ function settingsMenuSub(id) {
   const cards = S.data.cards || [];
   if (id === 'banks') { const n = banks().filter((b) => b.idle).length; return banks().length + ' 家' + (n ? '・' + n + ' 家閒置' : ''); }
   if (id === 'cards') { const off = cards.filter((c) => c.recommend === false).length; return cards.length + ' 張' + (off ? '・' + off + ' 張不推薦' : ''); }
+  if (id === 'promos') { const ps = myPromos(); const n = ps.filter(promoOn).length; return ps.length ? (n ? n + ' 張已打開' : ps.length + ' 個活動可領') : '目前沒有'; }
   if (id === 'rules') return E ? checkCount() + ' 條待查證・' + E.rules.version : '讀取中';
   if (id === 'token') return window.CM_MOCK ? '預覽模式' : '已設定';
   if (id === 'log') return '最近 40 筆修改';
@@ -632,6 +641,14 @@ function sectionBody(sec) {
     h += '<div class="box">' + cards.map((c) => '<div class="set-row"><div class="t"><div>' + esc(c.name) + '</div><div>' + esc(c.reward) + '</div></div>' +
       '<button class="switch" role="switch" aria-checked="' + (c.recommend !== false) + '" aria-label="推薦 ' + esc(c.name) + '" data-act="cardrec" data-card="' + esc(c.name) + '"></button></div>').join('') + '</div>' +
       '<div class="foot">開關關掉的卡，選卡時不會出現在推薦裡。</div>';
+  } else if (sec === 'promos' && E) {
+    const ps = myPromos();
+    h += ps.length ? '<div class="box">' + ps.map((p) => {
+      const on = promoOn(p);
+      return '<div class="set-row"><div class="t"><div>' + esc(p.label) + (p.c ? ' <span class="tag">待查證</span>' : '') + '</div><div>' + esc(p.need) + '<br>' + esc(p.how) + '<br>到 ' + esc(p.until.slice(5).replace('-', '/')) + (p.monthly ? '・每月要重領，這個開關下個月會自動關掉' : '') + '</div></div>' +
+        '<button class="switch" role="switch" aria-checked="' + on + '" aria-label="' + esc(p.label) + ' 已領券" data-act="promo" data-id="' + esc(p.id) + '"></button></div>';
+    }).join('') + '</div>' : '<div class="box"><div class="log">你的卡目前沒有要領券或登錄的活動</div></div>';
+    h += '<div class="foot">領了券或登錄成功就打開，選卡才會把加碼算進去；沒打開時，選卡結果會提醒「領券可再加 X%」。開關只存在這支手機。</div>';
   } else if (sec === 'rules' && E) {
     const list = checkList();
     h += '<div class="box"><div class="set-row"><div class="t"><div>規則版本 ' + esc(E.rules.version) + '</div><div>' + E.rules.cards.length + ' 張卡、' + E.channels.length + ' 個通路</div></div></div></div>' +
@@ -650,6 +667,15 @@ function sectionBody(sec) {
 const DEFAULT_RECENT = ['coupang', 'shopee', 'taobao', 'momo', 'ubereats', 'jp'];
 const DEFAULT_PLANS = { '國泰世華 CUBE 卡': '集精選', '台新 Richart 卡': 'Pay著刷' };
 function plans() { return ls.get('cm_plans', DEFAULT_PLANS); }
+// 領券活動開關：每月要重領的券只在「打開的那個月」有效
+function promoOn(p) {
+  const v = ls.get('cm_promos', {})[p.id];
+  return p.monthly ? v === curMonth() : v === true;
+}
+function myPromos() {
+  const owned = new Set((S.data.cards || []).filter((c) => c.recommend !== false).map((c) => c.name));
+  return E ? E.activePromos(today()).filter((p) => owned.has(p.card)) : [];
+}
 function recentIds() { return ls.get('cm_recent', DEFAULT_RECENT).filter((id) => E && E.chById[id]); }
 function pushRecent(id) {
   const r = [id].concat(ls.get('cm_recent', DEFAULT_RECENT).filter((x) => x !== id)).slice(0, 8);
@@ -678,7 +704,7 @@ function resultsHtml() {
   const amt = Number(S.amt);
   if (!S.ch) return '<div class="q-empty">選一個通路、輸入金額，就會算出該刷哪張。</div>';
   if (!(amt > 0)) return '<div class="q-empty">輸入金額就會開始算。</div>';
-  const res = E.compute({ channelId: S.ch, amount: amt, cards: S.data.cards, plans: plans(), ledger: S.data.ledger, subs: S.data.subs, today: today() });
+  const res = E.compute({ channelId: S.ch, amount: amt, cards: S.data.cards, plans: plans(), ledger: S.data.ledger, subs: S.data.subs, today: today(), promoOn });
   if (!res.length) return '<div class="q-empty">沒有可以推薦的卡片。</div>';
   const shown = S.showAll ? res : res.slice(0, 3);
   const bankColor = (n) => { const b = bankOf(n); return b ? b.color : '#8A7F70'; };
@@ -740,6 +766,15 @@ document.addEventListener('click', async (e) => {
     if (S.view.sec === 'log') { S.logs = null; render(); try { S.logs = (await api.log()).log; } catch (err) { S.logs = []; toast('讀不到紀錄：' + err.message); } render(); }
   }
   else if (a === 'refresh') load();
+  else if (a === 'promo') {
+    const id = el.dataset.id;
+    const p = E.activePromos(today()).find((x) => x.id === id);
+    if (!p) return;
+    const m = ls.get('cm_promos', {});
+    if (promoOn(p)) delete m[id]; else m[id] = p.monthly ? curMonth() : true;
+    ls.set('cm_promos', m);
+    render();
+  }
   else if (a === 'idle-fold') { S.idleOpen = !S.idleOpen; render(); }
   else if (a === 'year') { const y = el.dataset.year; S.years.has(y) ? S.years.delete(y) : S.years.add(y); render(); }
   else if (a === 'pay') doOp({ t: 'paid', month, bank, v: true }, bank + ' 已標記轉帳');
