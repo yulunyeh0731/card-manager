@@ -65,6 +65,7 @@ export function makeEngine(rules) {
     }
     return (p.ch && p.ch[chId]) || 0;
   }
+  function maxRate(p) { return p.x || Math.max.apply(null, Object.values(p.ch || { a: 0 })); }
   function periodOf(p, dateStr) {
     const ym = String(dateStr).slice(0, 7);
     if (p.per !== 'quarter') return ym;
@@ -81,6 +82,7 @@ export function makeEngine(rules) {
     (ledger || []).forEach((e) => {
       if (e.card !== p.card || periodOf(p, e.date) !== per) return;
       const a = Number(e.amount) || 0;
+      if (e.channel === '#p:' + p.id) { used += a * (p.x || maxRate(p)) / 100; return; }   // 手動校正
       if (p.min && a < p.min) return;
       const sp = splitCh(e.channel);
       used += a * promoRate(p, sp.ch, sp.pay) / 100;
@@ -154,6 +156,7 @@ export function makeEngine(rules) {
       const notes = [];
       const warn = (t) => notes.push({ t, w: true });
       const info = (t) => notes.push({ t, w: false });
+      const cond = (t, w) => notes.push({ t, w: !!w, k: 'cond' });   // 使用條件：每張卡都要顯示，不只第一名
       // 逐筆捨去：floor＝無條件捨去、round＝四捨五入；沒設定的銀行是整期合計，不用處理
       const rnd = (v) => (c.round === 'floor' ? Math.floor(v + 1e-9) : c.round === 'round' ? Math.round(v) : v);
       let raw = 0, reward = 0, capLeft = null, mainRate = base;
@@ -161,7 +164,7 @@ export function makeEngine(rules) {
       if (rule && rule.min && amount < rule.min) {
         const lo = rule.lo != null ? rule.lo : base;
         mainRate = lo; raw = amount * lo / 100; reward = rnd(raw);
-        warn('單筆未滿 ' + fmtMoney(rule.min) + '，只有 ' + lo + '%');
+        warn('未滿 ' + fmtMoney(rule.min) + '，只有 ' + lo + '%');
       } else if (rule && rule.r != null) {
         mainRate = rule.r; raw = amount * rule.r / 100; reward = rnd(raw);
         if (rule.add) { mainRate += rule.add; raw += amount * rule.add / 100; reward += amount * rule.add / 100; }  // 整期合計的加碼，不逐筆捨去
@@ -172,13 +175,14 @@ export function makeEngine(rules) {
         mainRate = b + rule.x;
         raw = amount * b / 100 + hi * rule.x / 100;
         reward = rnd(amount * b / 100) + rnd(hi * rule.x / 100);
-        if (hi >= amount) info(u.group.label + '剩 ' + fmtMoney(u.remaining) + '，這筆全額 ' + (b + rule.x) + '%');
-        else if (hi > 0) { capLeft = hi; warn(u.group.label + '只剩 ' + fmtMoney(u.remaining) + '，超出的 ' + fmtMoney(amount - hi) + ' 只有 ' + b + '%'); }
-        else warn(u.group.label + '本月已用完，只有 ' + b + '%');
-        if (u.group.basis === 'posting' && today.getDate() >= dim - 2) warn('月底了：這張按入帳日算，這筆可能算進下個月的額度');
+        const gs = u.group.short || u.group.label;
+        if (hi >= amount) info(gs + '剩 ' + fmtMoney(u.remaining));
+        else if (hi > 0) { capLeft = hi; warn(gs + '只剩 ' + fmtMoney(u.remaining) + '，超過的部分 ' + b + '%'); }
+        else warn(gs + '本月用完了，只有 ' + b + '%');
+        if (u.group.basis === 'posting' && today.getDate() >= dim - 2) warn('月底：按入帳日算，可能算進下個月');
       } else {
         raw = amount * base / 100; reward = rnd(raw);
-        if (rf.lost) warn('用' + PAY_NAME[pay] + '付，這家的加碼通常不算，先估基本 ' + base + '%');
+        if (rf.lost) warn('用' + PAY_NAME[pay] + '付，加碼通常不算');
       }
 
       live.forEach((p) => {
@@ -188,41 +192,39 @@ export function makeEngine(rules) {
         const tag = p.c ? '（尚未查證）' : '';
         if (!(promoOn && promoOn(p))) {
           if (p.min && amount < p.min) return;
-          info('「' + p.label + '」領券後可再加 ' + rate + '%（到 ' + md(p.until) + '）' + tag);
+          cond('領券可再 +' + rate + '%（到 ' + md(p.until) + '）' + tag);
           return;
         }
-        if (p.min && amount < p.min) { warn('單筆未滿 ' + fmtMoney(p.min) + '，沒有「' + p.label + '」加碼'); return; }
+        if (p.min && amount < p.min) { warn('未滿 ' + fmtMoney(p.min) + '，沒有券的加碼'); return; }
         const u = promoUsage(p, ledger, today);
         const want = amount * rate / 100;
         const got = Math.min(want, u.remaining);
         raw += got; reward += rnd(got);
-        if (got >= want) info('含「' + p.label + '」加碼 ' + rate + '%' + tag);
-        else if (got > 0) warn('「' + p.label + '」本期加碼只剩 ' + fmtMoney(u.remaining) + ' 回饋' + tag);
-        else warn('「' + p.label + '」本期加碼已用完' + tag);
+        if (got >= want) info('含領券 +' + rate + '%' + tag);
+        else if (got > 0) warn('券額度只剩 ' + fmtMoney(u.remaining) + ' 回饋' + tag);
+        else warn('券額度用完了' + tag);
       });
 
       // 小額被捨去的提醒
+      // 小額被捨去：只有拿到 0 點、或少一成以上才提醒
       if (c.round && raw > 0 && raw - reward >= 0.5) {
-        const how = c.round === 'floor' ? '逐筆無條件捨去' : '逐筆四捨五入';
-        if (reward <= 0) warn('金額太小拿不到點數（' + how + '；' + mainRate + '% 要刷 ' + fmtMoney(Math.ceil(100 / mainRate)) + ' 以上才有 1 點）');
-        else warn(how + '，這筆實拿 ' + reward + ' 點（沒捨去是 ' + (Math.round(raw * 10) / 10) + '）');
+        if (reward <= 0) warn('金額太小拿不到點（要刷 ' + fmtMoney(Math.ceil(100 / mainRate)) + ' 以上）');
+        else if ((raw - reward) / raw > 0.1) warn('逐筆捨去，實拿 ' + reward + ' 點');
       }
 
-      if (rule && rule.p) {
-        const cur = plans && plans[c.name];
-        if (cur === rule.p) info('今日方案「' + rule.p + '」已適用');
-        else warn('要先切到「' + rule.p + '」' + (cur ? '（目前是「' + cur + '」）' : '') + '，沒切只有 ' + c.base + '%');
-      }
+      // 要切方案：不放進提示文字，交給畫面用標籤顯示（不管有沒有設定都一直提醒）
+      const plan = rule && rule.p ? rule.p : null;
+      const planOn = !!(plan && plans && plans[c.name] === plan);
       const f = ch.overseas && !viaWallet && !(rule && rule.nofee) ? amount * fee / 100 : 0;   // 手續費不扣、不逐張提醒，由畫面統一提醒一次
-      if (rule && rule.n) (rule.r === 0 || rule.c ? warn : info)(rule.n + (rule.c ? '（尚未查證）' : ''));
+      if (rule && rule.n) cond(rule.n + (rule.c ? '（待查證）' : ''), rule.r === 0 || rule.c);
       if (rule && rule.until) {
-        if (rule.until < todayStr) warn('這條規則 ' + md(rule.until) + ' 已到期，結果可能不準');
-        else if (rule.until <= in31Str) info('這條規則 ' + md(rule.until) + ' 到期');
+        if (rule.until < todayStr) warn('規則 ' + md(rule.until) + ' 已過期，可能不準');
+        else if (rule.until <= in31Str) info(md(rule.until) + ' 到期');
       }
-      if (rule && rule.c && !rule.n) warn('這條規則還沒查證，僅供參考');
-      else if (c.c && c.n && !(rule && rule.c)) warn(c.n + '（尚未查證）');
+      if (rule && rule.c && !rule.n) warn('規則待查證');
+      else if (c.c && c.n && !(rule && rule.c)) cond(c.n + '（待查證）', true);
 
-      out.push({ card: c.name, bank: c.bank, unit: c.unit, net: reward, rate: reward / amount * 100, capLeft, fee: f, notes, warns: notes.filter((x) => x.w).length });
+      out.push({ card: c.name, bank: c.bank, unit: c.unit, net: reward, rate: reward / amount * 100, capLeft, fee: f, plan, planOn, planBase: c.base, notes, warns: notes.filter((x) => x.w).length });
     });
     return out.sort((a, b) => (b.net - a.net) || (a.warns - b.warns));
   }
@@ -242,5 +244,5 @@ export function makeEngine(rules) {
     return { a: { card: top.card, amount: top.capLeft, net: first.net, rate: first.rate }, b: { card: second.card, amount: rest, net: second.net, rate: second.rate }, total, single: top.net };
   }
 
-  return { rules, channels: rules.channels, chById, cardByName, groups: rules.groups, fee, groupOf, usage, search, compute, suggestSplit, activePromos, promoUsage, promoRate, splitCh, PAY_NAME };
+  return { rules, channels: rules.channels, chById, cardByName, groups: rules.groups, fee, groupOf, usage, search, compute, suggestSplit, activePromos, promoUsage, promoRate, maxRate, splitCh, PAY_NAME };
 }

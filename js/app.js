@@ -1,7 +1,7 @@
 import { api, queue, token, TokenError, ServerError } from './api.js';
 import { makeEngine } from './engine.js';
 
-const VERSION = '2.3';
+const VERSION = '2.4';
 const CACHE_KEY = 'cm_cache_v2';
 const RULES_KEY = 'cm_rules_v1';
 let E = null;   // 回饋計算引擎
@@ -397,6 +397,7 @@ function foldRow(key, title, sub, bodyFn) {
   const row = '<button class="row" data-act="rec" data-key="' + key + '" aria-expanded="' + on + '"><span class="name">' + title + '</span><span class="st">' + esc(sub) + '</span><span class="chev' + (on ? ' up' : '') + '">›</span></button>';
   return on ? '<div class="acc-open">' + row + '<div class="acc-body">' + bodyFn() + '</div></div>' : row;
 }
+const tagsHtml = (tags) => '<div class="qtags">' + (tags || []).map((x) => '<span class="qtag' + (x.w ? ' w' : '') + '"' + (x.tip ? ' title="' + esc(x.tip) + '"' : '') + '>' + esc(x.t) + (x.tip && x.w ? '・' + esc(x.tip) : '') + '</span>').join('') + '</div>';
 function recordsHtml() {
   const t = today(), cur = curMonth();
   let h = '<header class="hd"><div class="hd-bar"><span class="hd-title">紀錄</span><button class="hd-gear" style="margin-left:auto" data-act="settings" aria-label="卡片與設定">' + ICON.gear + '</button></div></header><main>';
@@ -418,16 +419,19 @@ function recordsHtml() {
       return '<div class="quota"><div class="qh"><span class="l">' + esc(g.label) + '</span><span class="v num">剩 ' + money(u.remaining) + '</span></div>' +
         '<div class="qbar"><i style="width:' + Math.min(100, Math.round(u.used / g.cap * 100)) + '%"></i></div>' +
         '<div class="qs"><span>已用 ' + money(u.used) + ' / ' + money(g.cap) + (u.reserved ? '（含固定扣款 ' + money(u.reserved) + '）' : '') + '</span><button class="r" data-act="fix-open" data-g="' + g.id + '">' + (open ? '取消' : '校正') + '</button></div>' +
-        '<div class="qhow">' + esc(g.how || '') + '</div>' +
+        tagsHtml(g.tags) +
         (open ? '<div class="fill-in"><label class="sr" for="fix-' + g.id + '">' + esc(g.label) + ' 實際已累積</label><input class="inp" id="fix-' + g.id + '" type="number" inputmode="numeric" placeholder="銀行 App 顯示的本月累積"><button class="btn" data-act="fix" data-g="' + g.id + '">校正</button></div><div class="fill-note">' + esc(g.note) + '</div>' : '') +
         '</div>';
     }).join('') +
       myPromos().filter(promoOn).map((p) => {
         const u = E.promoUsage(p, S.data.ledger, t);
+        const fid = 'p:' + p.id, open = S.fixOpen === fid;
         return '<div class="quota"><div class="qh"><span class="l">' + esc(p.label) + '</span><span class="v num">剩 ' + money(u.remaining) + ' 回饋</span></div>' +
           '<div class="qbar"><i style="width:' + Math.min(100, Math.round(u.used / p.cap * 100)) + '%"></i></div>' +
-          '<div class="qs"><span>' + (p.per === 'quarter' ? '本季' : '本月') + '已拿 ' + money(u.used) + ' / ' + money(p.cap) + ' 加碼回饋</span></div>' +
-          '<div class="qhow">' + esc(p.how) + '・到 ' + esc(p.until.slice(5).replace('-', '/')) + '</div></div>';
+          '<div class="qs"><span>' + (p.per === 'quarter' ? '本季' : '本月') + '已拿 ' + money(u.used) + ' / ' + money(p.cap) + '</span><button class="r" data-act="fix-open" data-g="' + fid + '">' + (open ? '取消' : '校正') + '</button></div>' +
+          tagsHtml(p.tags) +
+          (open ? '<div class="fill-in"><label class="sr" for="fix-' + fid + '">' + esc(p.label) + ' 本月已刷</label><input class="inp" id="fix-' + fid + '" type="number" inputmode="numeric" placeholder="這個月已刷多少"><button class="btn" data-act="fix" data-g="' + fid + '">校正</button></div><div class="fill-note">輸入這個月用 LINE Pay 綁 Richart 刷了多少（看 LINE Pay App 的交易紀錄），App 會換算已拿的加碼。</div>' : '') +
+          '</div>';
       }).join('') +
       foldRow('subs', '固定扣款', subs.length ? subs.length + ' 筆・每月 ' + money(subs.reduce((x, y) => x + y.amount, 0)) : '還沒有', () => {
         const cardOpts = cards.filter((c) => E.cardByName[c.name]).map((c) => '<option>' + esc(c.name) + '</option>').join('');
@@ -730,8 +734,10 @@ function resultsHtml() {
     [['①', split.a], ['②', split.b]].map(([n, x]) => '<div class="sp-r"><span>' + n + ' ' + esc(short(x.card)) + '</span><span class="num">' + money(x.amount) + '・' + x.rate.toFixed(1) + '%</span><button class="btn ghost sp-b" data-act="use-split" data-card="' + esc(x.card) + '" data-amt="' + x.amount + '">記這筆</button></div>').join('') +
     '<div class="sp-s">合計約 ' + money(split.total) + '，比全刷第一名多 ' + money(split.total - split.single) + '。刷完一筆按「記這筆」，金額會自動換成剩下的。</div></div>';
   h += shown.map((r, i) => '<div class="res' + (i === 0 ? ' top' : '') + '"><div class="res-h"><span class="rk" style="background:' + esc(bankColor(r.bank)) + '">' + (i + 1) + '</span><span class="nm">' + esc(r.card) + '</span><span class="rt num">' + r.rate.toFixed(1) + '%</span></div>' +
-    '<div class="res-s"><span>' + esc(r.unit) + '</span><span class="num">約 ' + money(r.net) + '</span></div>' +
-    r.notes.map((n) => '<div class="' + (n.w ? 'nw' : 'ni') + '">' + esc(n.t) + '</div>').join('') +
+    '<div class="res-s"><span class="res-u">' +
+      (r.plan ? '<button class="plan-pill' + (r.planOn ? ' on' : '') + '" data-act="plan-pill" data-card="' + esc(r.card) + '" data-plan="' + esc(r.plan) + '">⇄ ' + (r.planOn ? esc(r.plan) : '要切 ' + esc(r.plan) + '（沒切 ' + r.planBase + '%）') + '</button>' : esc(r.unit)) +
+      '</span><span class="num">約 ' + money(r.net) + '</span></div>' +
+    r.notes.filter((n) => i === 0 || n.w || n.k === 'cond').map((n) => '<div class="' + (n.w ? 'nw' : 'ni') + '">' + esc(n.t) + '</div>').join('') +
     '<button class="btn ' + (i === 0 ? '' : 'ghost ') + 'res-b" data-act="use" data-card="' + esc(r.card) + '">就刷這張（記一筆）</button></div>').join('');
   if (res.length > 3) h += '<button class="fold" data-act="show-all"><span class="l">' + (S.showAll ? '收起' : '看其他 ' + (res.length - 3) + ' 張') + '</span><span>' + (S.showAll ? '⌃' : '›') + '</span></button>';
   return h;
@@ -742,12 +748,12 @@ function queryHtml() {
   const recent = recentIds().map((id) => '<button class="rc' + (id === S.ch ? ' on' : '') + '" data-act="pick-ch" data-ch="' + id + '">' + esc(E.chById[id].name) + '</button>').join('');
   return '<header class="hd"><div class="hd-bar"><span class="hd-title">該刷哪張</span><span class="hd-label" style="margin-left:auto">' + (t.getMonth() + 1) + '/' + t.getDate() + '</span><button class="hd-gear" data-act="settings" aria-label="卡片與設定">' + ICON.gear + '</button></div>' +
     '<div class="q-plans">' + planSelectsHtml() + '</div></header><main>' +
-    '<label class="field" for="qSearch">在哪裡刷</label><div class="q-search"><input class="txt" id="qSearch" type="search" autocomplete="off" placeholder="搜尋通路，例如 酷澎、全聯、Agoda" value="' + esc(S.q) + '" data-input="q"><div id="sug">' + sugHtml() + '</div></div>' +
+    '<label class="field" for="qSearch">在哪裡刷</label><div class="q-search q-field"><input class="txt" id="qSearch" type="search" autocomplete="off" placeholder="搜尋通路，例如 酷澎、全聯、Agoda" value="' + esc(S.q) + '" data-input="q"><button class="x-clear" data-act="clear" data-field="q" aria-label="清除通路">×</button><div id="sug">' + sugHtml() + '</div></div>' +
     '<div class="field" style="margin-top:10px">最近用過</div><div class="rcs">' + recent + '</div>' +
     '<div class="field" style="margin-top:10px">怎麼付</div><div class="rcs">' + [['card', '刷卡'], ['linepay', 'LINE Pay'], ['jkopay', '街口'], ['taishinpay', '台新Pay']].map(([k, n]) => '<button class="rc' + (S.pay === k ? ' on' : '') + '" data-act="paym" data-pay="' + k + '" aria-pressed="' + (S.pay === k) + '">' + n + '</button>').join('') + '</div>' +
-    '<label class="field" for="qAmt">金額</label><input class="txt num" id="qAmt" type="number" inputmode="numeric" placeholder="輸入金額" value="' + esc(S.amt) + '" data-input="amt">' +
+    '<label class="field" for="qAmt">金額</label><div class="q-field"><input class="txt num" id="qAmt" type="number" inputmode="numeric" placeholder="輸入金額" value="' + esc(S.amt) + '" data-input="amt"><button class="x-clear" data-act="clear" data-field="amt" aria-label="清除金額">×</button></div>' +
     '<div id="results">' + resultsHtml() + '</div>' +
-    '<div class="foot" style="margin-top:14px">規則更新於 ' + esc(E.rules.version) + '。標示「還沒查證」的是我還沒確認過的規則，結果僅供參考。</div></main>';
+    '<div class="foot" style="margin-top:14px">規則更新於 ' + esc(E.rules.version) + '。標「待查證」的規則還沒跟官網確認過，僅供參考。</div></main>';
 }
 function useCard(cardName, part) {
   const amt = part || Number(S.amt);
@@ -765,6 +771,11 @@ function setupHtml() {
 }
 
 // ---------- 事件 ----------
+// 點搜尋或金額欄就全選，直接打字就會蓋掉
+document.addEventListener('focusin', (e) => {
+  const el = e.target;
+  if (el.id === 'qSearch' || el.id === 'qAmt') setTimeout(() => { try { el.select(); } catch (err) {} }, 0);
+});
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-act]');
   if (!el) return;
@@ -826,6 +837,13 @@ document.addEventListener('click', async (e) => {
   }
   else if (a === 'use') useCard(el.dataset.card);
   else if (a === 'use-split') useCard(el.dataset.card, Number(el.dataset.amt));
+  else if (a === 'clear') {
+    if (el.dataset.field === 'q') { S.q = ''; S.ch = ''; S.showAll = false; render(); const i = document.getElementById('qSearch'); if (i) i.focus(); }
+    else { S.amt = ''; S.showAll = false; const i = document.getElementById('qAmt'); if (i) { i.value = ''; i.focus(); } patch('results', resultsHtml()); }
+  }
+  else if (a === 'plan-pill') {   // 點標籤＝把今日方案設成這個（只是 App 裡的紀錄，銀行 App 還是要自己切）
+    const pl = plans(); pl[el.dataset.card] = el.dataset.plan; ls.set('cm_plans', pl); render();
+  }
   else if (a === 'paym') { S.pay = el.dataset.pay; S.showAll = false; render(); }
   else if (a === 'rec') { S.rec[el.dataset.key] = !S.rec[el.dataset.key]; render(); }
   else if (a === 'fix-open') { S.fixOpen = S.fixOpen === el.dataset.g ? '' : el.dataset.g; render(); const i = document.getElementById('fix-' + S.fixOpen); if (i) i.focus(); }
@@ -872,6 +890,7 @@ function saveSub() {
   doOp(op, '已新增固定扣款：' + op.name, true, { t: 'delsub', id: op.id });
 }
 function saveFix(gid) {
+  if (gid.indexOf('p:') === 0) return savePromoFix(gid.slice(2));
   const input = document.getElementById('fix-' + gid);
   const actual = Number(input && input.value);
   if (!input || input.value === '' || !(actual >= 0)) { toast('請輸入銀行 App 顯示的本月累積金額'); return; }
@@ -882,6 +901,22 @@ function saveFix(gid) {
   const op = { t: 'txn', id: uid(), date: ymd(today()), card: g.card, channel: '#' + gid, amount: delta, source: '校正' };
   S.fixOpen = '';
   doOp(op, g.label + '已校正為 ' + money(actual), true, { t: 'deltxn', id: op.id });
+}
+
+// 券的校正：輸入本月已刷金額，換算成已拿的加碼
+function savePromoFix(pid) {
+  const input = document.getElementById('fix-p:' + pid);
+  const spent = Number(input && input.value);
+  if (!input || input.value === '' || !(spent >= 0)) { toast('請輸入這個月已刷的金額'); return; }
+  const p = E.activePromos(today()).find((x) => x.id === pid);
+  if (!p) return;
+  const rate = E.maxRate(p);
+  const u = E.promoUsage(p, S.data.ledger, today());
+  const deltaSpend = Math.round(spent - u.used / rate * 100);
+  if (!deltaSpend) { toast('跟目前記錄一樣，不用校正'); return; }
+  const op = { t: 'txn', id: uid(), date: ymd(today()), card: p.card, channel: '#p:' + pid, amount: deltaSpend, source: '校正' };
+  S.fixOpen = '';
+  doOp(op, p.label + '已校正：本月已刷 ' + money(spent), true, { t: 'deltxn', id: op.id });
 }
 
 document.addEventListener('change', (e) => {
