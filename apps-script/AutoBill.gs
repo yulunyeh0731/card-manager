@@ -1,5 +1,5 @@
 // ==========================================
-// 信用卡管家 — 自動讀帳單 AutoBill.gs  v1.2
+// 信用卡管家 — 自動讀帳單 AutoBill.gs  v1.3
 // 放在「信用卡管家」同一個 Apps Script 專案裡，當成新的檔案（跟 Code.gs 並排）。
 // 會用到 Code.gs 裡的函式（readBanks_、readBills_、addLog_、sendLinePush…），所以 Code.gs 不用改。
 //
@@ -33,10 +33,11 @@
 //   autoBillRun()    正式跑一次（每天的觸發器也是跑這個）。
 //   autoBillRetry()  改好密碼後跑這個：把「讀取失敗」的帳單重新讀一次。
 //   setupAutoBill()  建立每天早上 7 點自動執行的觸發器（只要跑一次）。
+//   autoBillRescan() 重讀最近 45 天的帳單：只補空白的金額和繳款截止日，不覆蓋、不通知。
 //   autoBillDump()   診斷：最近 45 天每封 PDF 帳單都讀一次並印出結果，讀不到的印出 PDF 內容。
 // ==========================================
 
-var AB_VERSION = '1.2';
+var AB_VERSION = '1.3';
 
 // 每家銀行怎麼讀。bank 要跟「銀行設定」分頁的銀行名稱一模一樣。
 //   from     寄件人（Gmail 搜尋用）
@@ -65,8 +66,8 @@ var AB_BANKS = [
     files: [/信用卡帳單/, /繳款聯/] },
   { bank: '渣打銀行', from: 'scbebill@tw-standardchartered.com.tw', domain: 'standardchartered.com.tw',
     subject: /信用卡\s*\d{4}\s*年\s*\d{1,2}\s*月\s*電子月結單/, source: 'pdf', key: 'SCB', rule: '{身分證}',
-    files: [/\.pdf$/i] }
-  // 台北富邦：帳單只放在銀行網頁（要輸入身分證和生日、驗證碼），程式讀不到，維持手動填。
+    files: [/\.pdf$/i], layout: 'scb' }   // 渣打 PDF 的文字是 EBCDIC 編碼，要先解碼
+  // 台北富邦：目前帳單只放在銀行網頁（要驗證碼）。12/11 已申請改成夾寄 PDF，等第一封寄來再加。
 ];
 
 var AB_LABEL_DONE = '信用卡管家/已讀取';
@@ -128,7 +129,7 @@ async function autoBillDump() {
         try {
           var lines = await abPdfLines_(new Uint8Array(att.getBytes()), abPasswords_(c, props));
           Logger.log('==== ' + att.getName() + '（共 ' + lines.length + ' 行）====\n' + lines.slice(0, 150).map(function (L) {
-            return 'p' + L.page + '｜' + L.segs.map(function (sg) { return Math.round(sg.x) + ':' + sg.s; }).join(' ¦ ');
+            return 'p' + L.page + '｜' + L.segs.map(function (sg) { return Math.round(sg.x) + ':' + (c.layout === 'scb' ? abEbcdic_(sg.s) : sg.s); }).join(' ¦ ');
           }).join('\n'));
         } catch (e2) { Logger.log('  （PDF 打不開：' + abMsg_(e2) + '）'); }
       }
@@ -174,30 +175,17 @@ async function abMain_(opt) {
   for (var i = 0; i < AB_BANKS.length; i++) {
     var c = AB_BANKS[i];
     if (!cfgByName[c.bank]) { Logger.log('略過 ' + c.bank + '：「銀行設定」裡沒有這家'); continue; }
-    if (cfgByName[c.bank].idle) { Logger.log('略過 ' + c.bank + '：「銀行設定」標成閒置'); continue; }
+    var idle = cfgByName[c.bank].idle;   // 閒置的也檢查：有帳單就自動移出閒置
     var msgs = abFindMessages_(c, dry);
     if (!msgs.length) { Logger.log(c.bank + '：沒有新的帳單信'); continue; }
 
     for (var j = 0; j < msgs.length; j++) {
       if (Date.now() - started > AB_TIME_LIMIT_MS) { Logger.log('時間快到了，剩下的明天再讀。'); break; }
       var m = msgs[j].msg, kind = msgs[j].kind;
-      var src = kind === 'backup' ? c.backup.source : c.source;
-      var label = c.bank + '（' + fmt_(m.getDate(), 'M/d') + ' 的信）';
+      var label = c.bank + '（' + fmt_(m.getDate(), 'M/d') + ' 的信）' + (idle ? '［閒置］' : '');
       var r;
       try {
-        if (!abAuthOk_(m, c.domain)) throw abErr_('notBank', '這封信沒通過寄件驗證，可能不是銀行寄的，我沒有讀它');
-        var month = abMonthFor_(m, cfgByName[c.bank]);
-        if (src === 'body') {
-          r = abParseText_(m.getPlainBody(), m.getDate());
-        } else {
-          var pws = abPasswords_(c, props);
-          r = await abReadPdfAttachments_(m, c, pws);
-        }
-        // 結帳日要在收信日之前、40 天內才採用（避免讀到帳單上別的日期）
-        var cd = r.closing ? new Date(r.closing + 'T00:00:00+08:00') : null;
-        r.month = (cd && cd <= m.getDate() && m.getDate() - cd < 40 * 86400000) ? r.closing.slice(0, 7) : month;
-        if (r.closing && r.month !== r.closing.slice(0, 7)) r.closing = null;
-        if (r.amount == null) throw abErr_('notFound', '帳單打開了，但找不到「本期應繳總金額」');
+        r = await abReadOne_(m, kind, c, cfgByName[c.bank], props);
       } catch (e) {
         var code = e && e.abCode ? e.abCode : 'error';
         // 聯邦：帳單 PDF 讀不到時，等之後的繳款通知信補
@@ -214,12 +202,21 @@ async function abMain_(opt) {
       }
 
       var line = r.month + ' ' + c.bank + ' ' + money_(r.amount) + (r.due ? '（繳款截止 ' + r.due + '）' : '');
+      var wake = idle && r.amount > 0;
       if (dry) {
-        Logger.log('🔎 試跑 ' + label + ' → ' + line + (r.closing ? '，結帳日 ' + r.closing : '') + '，依據：' + r.how);
+        Logger.log('🔎 試跑 ' + label + ' → ' + line + (r.closing ? '，結帳日 ' + r.closing : '') + '，依據：' + r.how + (wake ? '（正式跑會移出閒置）' : ''));
         continue;
       }
       var w = abWriteAmount_(r.month, c.bank, r.amount, r.due);
-      if (w === 'filled') filled.push(line);
+      if (wake) {
+        try {
+          setIdle_(c.bank, false);
+          idle = false; cfgByName[c.bank].idle = false;
+          notes.push('🔔 ' + c.bank + ' 本期有帳單 ' + money_(r.amount) + '，已移出閒置' + (c.layout === 'scb' ? '（渣打的金額是照版面位置讀的，這次請對一下帳單）' : '') + '。');
+        } catch (e) { Logger.log('移出閒置失敗：' + abMsg_(e)); }
+      }
+      if (w === 'filled' && (idle && !wake)) Logger.log('（閒置銀行，本期 ' + money_(r.amount) + '，安靜填入，不通知）');
+      else if (w === 'filled') filled.push(line);
       else if (w.indexOf('conflict:') === 0) notes.push(r.month + ' ' + c.bank + '：帳單是 ' + money_(r.amount) + '，但表上已經填了 ' + w.slice(9) + '，我沒有改，請你確認。');
       Logger.log((w === 'filled' ? '✅ 已填入 ' : w === 'same' ? 'ℹ️ 表上已經是這個金額：' : 'ℹ️ 表上已有不同金額，沒改：') + line);
       m.getThread().addLabel(doneLabel);
@@ -228,6 +225,49 @@ async function abMain_(opt) {
 
   if (dry) { Logger.log('試跑結束：沒有填表、沒有貼標籤、沒有發通知。'); return; }
   abNotify_(filled, notes, failures);
+}
+
+// 讀一封帳單信 → { amount, due, closing, month, how }；讀不到就丟出錯誤
+async function abReadOne_(m, kind, c, bankCfg, props) {
+  var src = kind === 'backup' ? c.backup.source : c.source;
+  if (!abAuthOk_(m, c.domain)) throw abErr_('notBank', '這封信沒通過寄件驗證，可能不是銀行寄的，我沒有讀它');
+  var month = abMonthFor_(m, bankCfg);
+  var r = src === 'body' ? abParseText_(m.getPlainBody(), m.getDate()) : await abReadPdfAttachments_(m, c, abPasswords_(c, props));
+  // 結帳日要在收信日之前、40 天內才採用（避免讀到帳單上別的日期）
+  var cd = r.closing ? new Date(r.closing + 'T00:00:00+08:00') : null;
+  r.month = (cd && cd <= m.getDate() && m.getDate() - cd < 40 * 86400000) ? r.closing.slice(0, 7) : month;
+  if (r.closing && r.month !== r.closing.slice(0, 7)) r.closing = null;
+  // 截止日要在收信日之後、60 天內
+  if (r.due) { var dd = new Date(r.due + 'T23:59:59+08:00'); if (dd < m.getDate() || dd - m.getDate() > 60 * 86400000) r.due = null; }
+  if (r.amount == null) throw abErr_('notFound', '帳單打開了，但找不到「本期應繳總金額」');
+  return r;
+}
+
+// 重讀最近 45 天的帳單（不管標籤）：只補空白的金額和繳款截止日，不覆蓋、不通知、不改閒置
+async function autoBillRescan() {
+  var cfg = {}; readBanks_().forEach(function (b) { cfg[b.name] = b; });
+  var props = PropertiesService.getScriptProperties();
+  for (var i = 0; i < AB_BANKS.length; i++) {
+    var c = AB_BANKS[i];
+    if (!cfg[c.bank]) continue;
+    var msgs = [];
+    GmailApp.search('from:' + c.from + ' newer_than:' + AB_LOOKBACK, 0, 30).forEach(function (t) {
+      t.getMessages().forEach(function (m) {
+        var sj = m.getSubject() || '';
+        if (c.subject.test(sj)) msgs.push({ msg: m, kind: 'main' });
+        else if (c.backup && c.backup.subject.test(sj)) msgs.push({ msg: m, kind: 'backup' });
+      });
+    });
+    msgs.sort(function (a, b) { return a.msg.getDate() - b.msg.getDate(); });
+    for (var k = 0; k < msgs.length; k++) {
+      var m = msgs[k].msg, tag = c.bank + '（' + fmt_(m.getDate(), 'M/d') + ' 的信）';
+      try {
+        var r = await abReadOne_(m, msgs[k].kind, c, cfg[c.bank], props);
+        var w = abWriteAmount_(r.month, c.bank, r.amount, r.due);
+        Logger.log('🔁 ' + tag + ' → ' + r.month + ' ' + money_(r.amount) + '，截止 ' + (r.due || '—') + '：' + (w === 'filled' ? '已補金額' : w === 'same' ? '金額相同' : '表上金額不同（' + w.slice(9) + '），沒改金額'));
+      } catch (e) { Logger.log('⚠️ ' + tag + '：' + abMsg_(e)); }
+    }
+  }
 }
 
 // 找出還沒讀過的帳單信（舊的先處理）
@@ -289,10 +329,12 @@ function abWriteAmount_(month, bank, amount, due) {
   try {
     var sh = billsSheet_();
     var h = headerIndex_(sh);
+    var dueCol = abDueCol_(sh, h);
     var bills = readBills_();
     var row = null, cur = null;
     bills.forEach(function (b) { if (b.month === month && b.bank === bank) { row = b.row; cur = b.amount; } });
     if (cur != null) {
+      if (due) abSetDue_(sh, row, dueCol, due);   // 金額不動，截止日空白就補上
       if (Math.round(cur) === Math.round(amount)) return 'same';
       return 'conflict:' + money_(cur);
     }
@@ -305,12 +347,26 @@ function abWriteAmount_(month, bank, amount, due) {
     }
     sh.getRange(row, h['金額'] + 1).setValue(amount);
     sh.getRange(row, h['更新時間'] + 1).setValue(now);
-    if (due && h['繳款截止日'] != null) sh.getRange(row, h['繳款截止日'] + 1).setValue(due);   // 有這欄才寫
+    if (due) abSetDue_(sh, row, dueCol, due);
     addLog_('自動填入', month + ' ' + bank + ' → ' + money_(amount) + (due ? '（繳款截止 ' + due + '）' : ''));
     return 'filled';
   } finally {
     lock.releaseLock();
   }
+}
+
+// 「帳單」分頁的「繳款截止日」欄（沒有就在最右邊加一欄）
+function abDueCol_(sh, h) {
+  if (h['繳款截止日'] != null) return h['繳款截止日'] + 1;
+  var col = Math.max(sh.getLastColumn(), 1) + 1;
+  sh.getRange(1, col).setValue('繳款截止日').setFontWeight('bold');
+  return col;
+}
+// 截止日空白才寫（存成文字 yyyy-MM-dd）
+function abSetDue_(sh, row, col, due) {
+  var cell = sh.getRange(row, col);
+  if (String(cell.getDisplayValue() || '').trim()) return;
+  cell.setNumberFormat('@').setValue(due);
 }
 
 // ==========================================
@@ -417,8 +473,10 @@ async function abReadPdfAttachments_(m, c, pws) {
     try {
       var bytes = new Uint8Array(ordered[i].getBytes());
       var lines = await abPdfLines_(bytes, pws);
-      var r = abParseLines_(lines, m.getDate());
+      var r = c.layout === 'scb' ? abScbLayout_(lines, m.getDate()) : abParseLines_(lines, m.getDate());
       if (r.amount == null && c.layout === 'ubot') r = abUbotLayout_(lines, m.getDate());
+      // 截止日的欄位名稱是圖片時（星展）：找「結帳日、截止日」並排的那一行
+      if (r.amount != null && !r.due) { var pr = abDatePair_(lines, m.getDate()); if (pr) { r.due = pr.due; r.closing = pr.closing; } }
       if (r.amount != null) { r.how = ordered[i].getName() + '：' + r.how; return r; }
       lastErr = abErr_('notFound', '帳單打開了，但找不到「本期應繳總金額」');
       Logger.log('（' + ordered[i].getName() + ' 找不到金額。找到的前幾行：\n' + abPreview_(lines) + '）');
@@ -701,6 +759,56 @@ function abUbotLayout_(lines, ref) {
     }
     break;
   }
+  return r;
+}
+
+// 同一行有兩個日期：前一個在收信日之前（結帳日）、後一個在收信日之後（截止日），相差 10～35 天
+function abDatePair_(lines, ref) {
+  for (var i = 0; i < lines.length; i++) {
+    if (lines[i].page !== 1) continue;
+    var ds = [];
+    abTokens_(lines[i]).forEach(function (t) { var d = abDate_(t.s, ref); if (d && ds.indexOf(d) < 0) ds.push(d); });
+    if (ds.length < 2) continue;
+    var a = new Date(ds[0] + 'T00:00:00+08:00'), b = new Date(ds[1] + 'T23:59:59+08:00'), gap = (b - a) / 86400000;
+    if (a <= ref && b >= ref && gap >= 10 && gap <= 36) return { closing: ds[0], due: ds[1] };
+  }
+  return null;
+}
+
+// 渣打：PDF 文字用 EBCDIC 編碼（大型主機的字碼），先換回一般字元
+var AB_EBCDIC = (function () {
+  var m = {}, put = function (code, ch) { m[String.fromCharCode(code)] = ch; };
+  put(0x40, ' '); put(0x4B, '.'); put(0x4D, '('); put(0x4E, '+'); put(0x5B, '$'); put(0x5D, ')'); put(0x5E, ';');
+  put(0x60, '-'); put(0x61, '/'); put(0x6B, ','); put(0x6C, '%'); put(0x7A, ':'); put(0x7E, '='); put(0xA1, '~');
+  var A = 'ABCDEFGHI', J = 'JKLMNOPQR', S = 'STUVWXYZ', i;
+  for (i = 0; i < 10; i++) put(0xF0 + i, String(i));
+  for (i = 0; i < 9; i++) { put(0xC1 + i, A[i]); put(0xD1 + i, J[i]); put(0x81 + i, A[i].toLowerCase()); put(0x91 + i, J[i].toLowerCase()); }
+  for (i = 0; i < 8; i++) { put(0xE2 + i, S[i]); put(0xA2 + i, S[i].toLowerCase()); }
+  return m;
+})();
+function abEbcdic_(s) { return String(s).split('').map(function (ch) { return AB_EBCDIC[ch] != null ? AB_EBCDIC[ch] : ch; }).join(''); }
+
+// 渣打版面（解碼後）：第 1 頁有兩行「年 月 日 … $金額」：收信日之前的是結帳日，之後的是繳款截止日，
+// 截止日那一行的金額＝本期應繳總金額（欄位名稱是圖片，這是照位置推測的）
+function abScbLayout_(lines, ref) {
+  var r = { amount: null, due: null, closing: null, how: '' }, rows = [];
+  lines.forEach(function (L) {
+    if (L.page !== 1) return;
+    var t = L.segs.map(function (sg) { return abEbcdic_(sg.s).trim(); });
+    if (!(/^\d{4}$/.test(t[0]) && /^\d{1,2}$/.test(t[1]) && /^\d{1,2}$/.test(t[2]))) return;
+    var d = abDate_(t[0] + '/' + t[1] + '/' + t[2], ref);
+    if (!d) return;
+    var money = null;
+    for (var k = 3; k < t.length && money == null; k++) money = abMoney_(t[k].replace(/\s+/g, ''));
+    rows.push({ d: d, money: money });
+  });
+  var dueRow = null, closeRow = null;
+  rows.forEach(function (x) {
+    var dt = new Date(x.d + 'T12:00:00+08:00');
+    if (dt > ref) { if (!dueRow) dueRow = x; } else if (!closeRow || x.d > closeRow.d) closeRow = x;
+  });
+  if (dueRow && dueRow.money != null) { r.amount = dueRow.money; r.due = dueRow.d; r.how = '渣打版面（解碼後，截止日那行的金額）'; }
+  if (closeRow) r.closing = closeRow.d;
   return r;
 }
 
