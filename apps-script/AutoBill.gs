@@ -1,5 +1,5 @@
 // ==========================================
-// 信用卡管家 — 自動讀帳單 AutoBill.gs  v1.1
+// 信用卡管家 — 自動讀帳單 AutoBill.gs  v1.2
 // 放在「信用卡管家」同一個 Apps Script 專案裡，當成新的檔案（跟 Code.gs 並排）。
 // 會用到 Code.gs 裡的函式（readBanks_、readBills_、addLog_、sendLinePush…），所以 Code.gs 不用改。
 //
@@ -33,9 +33,10 @@
 //   autoBillRun()    正式跑一次（每天的觸發器也是跑這個）。
 //   autoBillRetry()  改好密碼後跑這個：把「讀取失敗」的帳單重新讀一次。
 //   setupAutoBill()  建立每天早上 7 點自動執行的觸發器（只要跑一次）。
+//   autoBillDump()   診斷：最近 45 天每封 PDF 帳單都讀一次並印出結果，讀不到的印出 PDF 內容。
 // ==========================================
 
-var AB_VERSION = '1.1';
+var AB_VERSION = '1.2';
 
 // 每家銀行怎麼讀。bank 要跟「銀行設定」分頁的銀行名稱一模一樣。
 //   from     寄件人（Gmail 搜尋用）
@@ -56,7 +57,7 @@ var AB_BANKS = [
     files: [/\.pdf$/i] },
   { bank: '聯邦銀行', from: 'estatement@ebillv2.card.ubot.com.tw', domain: 'ubot.com.tw',
     subject: /電子帳單\s*[（(]\s*\d{4}\s*年\s*\d{1,2}\s*月/, source: 'pdf', key: 'UBOT', rule: '{身分證}',
-    files: [/Estatement/i, /\.pdf$/i],
+    files: [/Estatement/i, /\.pdf$/i], layout: 'ubot',   // 聯邦 PDF 的欄位名稱是圖片，改用位置找
     // 聯邦約 10 天後會再寄「繳款通知」，內文有應繳總金額：PDF 讀不到時當備援
     backup: { subject: /繳款通知/, source: 'body' } },
   { bank: '永豐銀行', from: 'ebillservice@newebill.banksinopac.com.tw', domain: 'banksinopac.com.tw',
@@ -102,24 +103,34 @@ async function autoBillRetry() {
   return abMain_({ dryRun: false });
 }
 
-// 診斷用：PDF 找不到金額的銀行，把最近一期帳單的每一行印在執行紀錄（只在你自己的執行紀錄，不寄出）
+// 診斷用：把最近 45 天每封 PDF 帳單都讀一次，印出讀到的結果（不填表、不貼標籤、不通知）。
+// 讀不到金額的，把 PDF 每一行印出來，方便調整。只寫在你自己的執行紀錄。
 async function autoBillDump() {
   var cfg = {}; readBanks_().forEach(function (b) { cfg[b.name] = b; });
   var props = PropertiesService.getScriptProperties();
   for (var i = 0; i < AB_BANKS.length; i++) {
     var c = AB_BANKS[i];
     if (c.source !== 'pdf' || !cfg[c.bank] || cfg[c.bank].idle) continue;
-    var main = abFindMessages_(c, true).filter(function (x) { return x.kind === 'main'; });
-    if (!main.length) continue;
-    var m = main[main.length - 1].msg;
-    var atts = m.getAttachments({ includeInlineImages: false }).filter(function (a) { return /\.pdf$/i.test(a.getName()); });
-    for (var j = 0; j < atts.length; j++) {
+    var msgs = [];
+    GmailApp.search('from:' + c.from + ' newer_than:' + AB_LOOKBACK, 0, 30).forEach(function (t) {
+      t.getMessages().forEach(function (m) { if (c.subject.test(m.getSubject() || '')) msgs.push(m); });
+    });
+    for (var k = 0; k < msgs.length; k++) {
+      var m = msgs[k], tag = c.bank + '（' + fmt_(m.getDate(), 'M/d') + ' 的信）';
       try {
-        var lines = await abPdfLines_(new Uint8Array(atts[j].getBytes()), abPasswords_(c, props));
-        if (abParseLines_(lines, m.getDate()).amount != null) { Logger.log(c.bank + ' ' + atts[j].getName() + '：找得到金額，略過'); continue; }
-        Logger.log('==== ' + c.bank + ' ' + atts[j].getName() + '（共 ' + lines.length + ' 行）====\n' +
-          lines.slice(0, 150).map(function (L) { return 'p' + L.page + '｜' + L.segs.map(function (s) { return Math.round(s.x) + ':' + s.s; }).join(' ¦ '); }).join('\n'));
-      } catch (e) { Logger.log(c.bank + ' ' + atts[j].getName() + '：' + abMsg_(e)); }
+        var r = await abReadPdfAttachments_(m, c, abPasswords_(c, props));
+        Logger.log('🔎 ' + tag + ' → ' + money_(r.amount) + '，截止 ' + (r.due || '—') + '，結帳 ' + (r.closing || '—') + '，依據：' + r.how);
+      } catch (e) {
+        Logger.log('❌ ' + tag + '：' + abMsg_(e));
+        var att = m.getAttachments({ includeInlineImages: false }).filter(function (a) { return /\.pdf$/i.test(a.getName()); })[0];
+        if (!att) continue;
+        try {
+          var lines = await abPdfLines_(new Uint8Array(att.getBytes()), abPasswords_(c, props));
+          Logger.log('==== ' + att.getName() + '（共 ' + lines.length + ' 行）====\n' + lines.slice(0, 150).map(function (L) {
+            return 'p' + L.page + '｜' + L.segs.map(function (sg) { return Math.round(sg.x) + ':' + sg.s; }).join(' ¦ ');
+          }).join('\n'));
+        } catch (e2) { Logger.log('  （PDF 打不開：' + abMsg_(e2) + '）'); }
+      }
     }
   }
 }
@@ -406,6 +417,7 @@ async function abReadPdfAttachments_(m, c, pws) {
       var bytes = new Uint8Array(ordered[i].getBytes());
       var lines = await abPdfLines_(bytes, pws);
       var r = abParseLines_(lines, m.getDate());
+      if (r.amount == null && c.layout === 'ubot') r = abUbotLayout_(lines, m.getDate());
       if (r.amount != null) { r.how = ordered[i].getName() + '：' + r.how; return r; }
       lastErr = abErr_('notFound', '帳單打開了，但找不到「本期應繳總金額」');
       Logger.log('（' + ordered[i].getName() + ' 找不到金額。找到的前幾行：\n' + abPreview_(lines) + '）');
@@ -661,6 +673,33 @@ function abParseLines_(lines, ref) {
   if (d) r.due = d.value;
   var c = abNearValue_(lines, AB_CLOSE_LABELS, function (tok) { return abDate_(tok, ref); });
   if (c) r.closing = c.value;
+  return r;
+}
+
+// 聯邦：欄位名稱是圖片，只有數字是文字。版面固定：
+//   「以下為您 M 月份之信用卡消費帳單」下一行第一個數字＝本期應繳總金額（後面是最低應繳、信用額度），
+//   再下一行第一個是繳款截止日，再下一行第一個是結帳日。
+function abUbotLayout_(lines, ref) {
+  var r = { amount: null, due: null, closing: null, how: '' };
+  for (var i = 0; i < lines.length; i++) {
+    if (!/以下為您\d{1,2}月份之信用卡消費帳單/.test(lines[i].text.replace(/\s/g, ''))) continue;
+    var dates = [];
+    for (var j = i + 1; j < lines.length && j <= i + 6 && lines[j].page === lines[i].page; j++) {
+      var first = (lines[j].segs[0] && lines[j].segs[0].s || '').trim();
+      if (r.amount == null) {
+        var v = abMoney_(first);
+        if (v != null) { r.amount = v; r.how = '聯邦版面（帳單抬頭下第一個金額）'; }
+        continue;
+      }
+      var d = abDate_(first, ref);
+      if (d) { dates.push(d); if (dates.length >= 2) break; }
+    }
+    if (r.amount != null) {
+      r.due = dates[0] || null; r.closing = dates[1] || null;
+      if (r.due && r.closing && r.due < r.closing) { var x = r.due; r.due = r.closing; r.closing = x; }
+    }
+    break;
+  }
   return r;
 }
 
