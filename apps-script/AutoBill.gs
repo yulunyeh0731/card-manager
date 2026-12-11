@@ -102,6 +102,28 @@ async function autoBillRetry() {
   return abMain_({ dryRun: false });
 }
 
+// 診斷用：PDF 找不到金額的銀行，把最近一期帳單的每一行印在執行紀錄（只在你自己的執行紀錄，不寄出）
+async function autoBillDump() {
+  var cfg = {}; readBanks_().forEach(function (b) { cfg[b.name] = b; });
+  var props = PropertiesService.getScriptProperties();
+  for (var i = 0; i < AB_BANKS.length; i++) {
+    var c = AB_BANKS[i];
+    if (c.source !== 'pdf' || !cfg[c.bank] || cfg[c.bank].idle) continue;
+    var main = abFindMessages_(c, true).filter(function (x) { return x.kind === 'main'; });
+    if (!main.length) continue;
+    var m = main[main.length - 1].msg;
+    var atts = m.getAttachments({ includeInlineImages: false }).filter(function (a) { return /\.pdf$/i.test(a.getName()); });
+    for (var j = 0; j < atts.length; j++) {
+      try {
+        var lines = await abPdfLines_(new Uint8Array(atts[j].getBytes()), abPasswords_(c, props));
+        if (abParseLines_(lines, m.getDate()).amount != null) { Logger.log(c.bank + ' ' + atts[j].getName() + '：找得到金額，略過'); continue; }
+        Logger.log('==== ' + c.bank + ' ' + atts[j].getName() + '（共 ' + lines.length + ' 行）====\n' +
+          lines.slice(0, 150).map(function (L) { return 'p' + L.page + '｜' + L.segs.map(function (s) { return Math.round(s.x) + ':' + s.s; }).join(' ¦ '); }).join('\n'));
+      } catch (e) { Logger.log(c.bank + ' ' + atts[j].getName() + '：' + abMsg_(e)); }
+    }
+  }
+}
+
 function setupAutoBill() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
     if (t.getHandlerFunction() === 'autoBillRun') ScriptApp.deleteTrigger(t);
