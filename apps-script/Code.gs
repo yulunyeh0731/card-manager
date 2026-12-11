@@ -649,7 +649,7 @@ function pbSign_(payload) {
 function pbData_(parts) { var p = parts.join('|'); return p + '|' + pbSign_(p); }
 function pbParse_(data) {
   var a = String(data || '').split('|');
-  if (a.length < 3) return null;
+  if (a.length < 2) return null;   // 至少「動作｜簽章」
   var sig = a.pop(), payload = a.join('|');
   if (pbSign_(payload) !== sig) return null;
   return a;
