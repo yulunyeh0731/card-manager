@@ -1,5 +1,5 @@
 // ==========================================
-// 信用卡管家 — 自動讀帳單 AutoBill.gs  v1.0
+// 信用卡管家 — 自動讀帳單 AutoBill.gs  v1.1
 // 放在「信用卡管家」同一個 Apps Script 專案裡，當成新的檔案（跟 Code.gs 並排）。
 // 會用到 Code.gs 裡的函式（readBanks_、readBills_、addLog_、sendLinePush…），所以 Code.gs 不用改。
 //
@@ -35,7 +35,7 @@
 //   setupAutoBill()  建立每天早上 7 點自動執行的觸發器（只要跑一次）。
 // ==========================================
 
-var AB_VERSION = '1.0';
+var AB_VERSION = '1.1';
 
 // 每家銀行怎麼讀。bank 要跟「銀行設定」分頁的銀行名稱一模一樣。
 //   from     寄件人（Gmail 搜尋用）
@@ -73,7 +73,7 @@ var AB_LABEL_FAIL = '信用卡管家/讀取失敗';
 var AB_LOOKBACK = '45d';           // 只看最近幾天的信
 var AB_TIME_LIMIT_MS = 4.5 * 60 * 1000;
 
-var AB_AMOUNT_LABELS = ['本期應繳總金額', '本期應繳總額', '本期應繳金額', '本期應繳款項', '本期應付總金額',
+var AB_AMOUNT_LABELS = ['本期應繳總金額', '本期應繳總額', '本期累計應繳金額', '本期應繳金額', '本期應繳款項', '本期應付總金額',
   '本期應付帳款', '本期帳單金額', '應繳總金額', '應繳總額', '本期應繳', 'NewBalance', 'TotalAmountDue'];
 var AB_DUE_LABELS = ['繳款截止日', '繳款截止日期', '最後繳款日', '繳款期限', '預定扣款日', 'PaymentDueDate'];
 var AB_CLOSE_LABELS = ['帳單結帳日', '本期結帳日', '結帳日', 'StatementDate'];
@@ -140,6 +140,7 @@ async function abMain_(opt) {
   for (var i = 0; i < AB_BANKS.length; i++) {
     var c = AB_BANKS[i];
     if (!cfgByName[c.bank]) { Logger.log('略過 ' + c.bank + '：「銀行設定」裡沒有這家'); continue; }
+    if (cfgByName[c.bank].idle) { Logger.log('略過 ' + c.bank + '：「銀行設定」標成閒置'); continue; }
     var msgs = abFindMessages_(c, dry);
     if (!msgs.length) { Logger.log(c.bank + '：沒有新的帳單信'); continue; }
 
@@ -158,7 +159,10 @@ async function abMain_(opt) {
           var pws = abPasswords_(c, props);
           r = await abReadPdfAttachments_(m, c, pws);
         }
-        r.month = (r.closing && Math.abs(new Date(r.closing) - m.getDate()) < 40 * 86400000) ? r.closing.slice(0, 7) : month;
+        // 結帳日要在收信日之前、40 天內才採用（避免讀到帳單上別的日期）
+        var cd = r.closing ? new Date(r.closing + 'T00:00:00+08:00') : null;
+        r.month = (cd && cd <= m.getDate() && m.getDate() - cd < 40 * 86400000) ? r.closing.slice(0, 7) : month;
+        if (r.closing && r.month !== r.closing.slice(0, 7)) r.closing = null;
         if (r.amount == null) throw abErr_('notFound', '帳單打開了，但找不到「本期應繳總金額」');
       } catch (e) {
         var code = e && e.abCode ? e.abCode : 'error';
