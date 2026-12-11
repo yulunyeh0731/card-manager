@@ -110,7 +110,7 @@ async function autoBillDump() {
   var props = PropertiesService.getScriptProperties();
   for (var i = 0; i < AB_BANKS.length; i++) {
     var c = AB_BANKS[i];
-    if (c.source !== 'pdf' || !cfg[c.bank] || cfg[c.bank].idle) continue;
+    if (c.source !== 'pdf' || !cfg[c.bank]) continue;   // 閒置的也檢查
     var msgs = [];
     GmailApp.search('from:' + c.from + ' newer_than:' + AB_LOOKBACK, 0, 30).forEach(function (t) {
       t.getMessages().forEach(function (m) { if (c.subject.test(m.getSubject() || '')) msgs.push(m); });
@@ -120,6 +120,7 @@ async function autoBillDump() {
       try {
         var r = await abReadPdfAttachments_(m, c, abPasswords_(c, props));
         Logger.log('🔎 ' + tag + ' → ' + money_(r.amount) + '，截止 ' + (r.due || '—') + '，結帳 ' + (r.closing || '—') + '，依據：' + r.how);
+        if (!r.due && k === 0) throw abErr_('noDue', '找到金額但沒找到繳款截止日（下面印出內容）');
       } catch (e) {
         Logger.log('❌ ' + tag + '：' + abMsg_(e));
         var att = m.getAttachments({ includeInlineImages: false }).filter(function (a) { return /\.pdf$/i.test(a.getName()); })[0];
