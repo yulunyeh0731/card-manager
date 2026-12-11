@@ -100,6 +100,22 @@ function billsSheet_() {
   return sh;
 }
 
+// 「繳款截止日」欄 → 'yyyy-MM-dd'（空白或看不懂就回傳空字串）
+function dueStr_(raw, disp) {
+  if (raw instanceof Date && !isNaN(raw)) return fmt_(raw, 'yyyy-MM-dd');
+  var m = String(disp || raw || '').trim().match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})$/);
+  return m ? m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2) : '';
+}
+// 轉帳期限：有扣款日就用「扣款日前一天」，沒有就用「結帳日＋轉帳天數」估算
+function deadlineOf_(b, c) {
+  if (b.due) {
+    var p = b.due.split('-');
+    var debit = new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10));
+    return { deadline: addDays_(debit, -1), debit: debit };
+  }
+  return { deadline: addDays_(billDate_(b.month, c.billDay), c.payDays), debit: null };
+}
+
 function readBills_() {
   var sh = billsSheet_();
   var h = headerIndex_(sh);
@@ -117,7 +133,8 @@ function readBills_() {
       row: i + 1, month: month, bank: bank, amount: amount,
       paid: truthy_(v[i][h['已轉帳']]),
       paidAt: String(d[i][h['轉帳時間']] || ''),
-      updatedAt: String(d[i][h['更新時間']] || '')
+      updatedAt: String(d[i][h['更新時間']] || ''),
+      due: h['繳款截止日'] != null ? dueStr_(v[i][h['繳款截止日']], d[i][h['繳款截止日']]) : ''   // 自動讀帳單填的扣款日
     });
   }
   return out;
@@ -189,7 +206,7 @@ function startCheck() {
     if (!c) return;
     var bd = billDate_(b.month, c.billDay);
     var notify = addDays_(bd, c.buffer);
-    var deadline = addDays_(bd, c.payDays);
+    var dlx = deadlineOf_(b, c), deadline = dlx.deadline;
     if (today < notify) return;                    // 帳單還沒寄到
     var mLabel = parseInt(b.month.split('-')[1], 10) + '月';
     var link = appUrl ? '\n👉 ' + appUrl + (appUrl.indexOf('?') > -1 ? '&' : '?') + 'go=month&m=' + b.month + '&bank=' + encodeURIComponent(b.bank) + '&openExternalBrowser=1' : '';
@@ -209,7 +226,8 @@ function startCheck() {
     var when = left > 0 ? '剩 ' + left + ' 天' : (left === 0 ? '今天到期' : '已過期限 ' + (-left) + ' 天 ‼️');
     items.push({
       due: deadline,
-      text: '💸【' + mLabel + ' ' + b.bank + '】還沒轉帳 ' + money_(b.amount) + '\n轉帳期限 ' + fmt_(deadline, 'M/d') + '（' + when + '）' + link
+      text: '💸【' + mLabel + ' ' + b.bank + '】還沒轉帳 ' + money_(b.amount) + '\n轉帳期限 ' + fmt_(deadline, 'M/d') + '（' + when + '）' +
+        (dlx.debit ? '・扣款日 ' + fmt_(dlx.debit, 'M/d') : '・估算') + link
     });
   });
 
@@ -299,7 +317,7 @@ function listPayload_() {
       return { name: b.name, billDay: b.billDay, buffer: b.buffer, payDays: b.payDays, idle: b.idle, color: b.color };
     }),
     bills: bills.filter(function (b) { return b.month <= cur; }).map(function (b) {
-      return { month: b.month, bank: b.bank, amount: b.amount, paid: b.paid, paidAt: b.paidAt };
+      return { month: b.month, bank: b.bank, amount: b.amount, paid: b.paid, paidAt: b.paidAt, due: b.due };
     }),
     cards: readCards_(),
     ledger: readLedger_(fmt_(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1), 'yyyy-MM-dd')),

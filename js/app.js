@@ -1,7 +1,7 @@
 import { api, queue, token, TokenError, ServerError } from './api.js';
 import { makeEngine } from './engine.js';
 
-const VERSION = '2.6';
+const VERSION = '2.7';
 const CACHE_KEY = 'cm_cache_v2';
 const RULES_KEY = 'cm_rules_v1';
 let E = null;   // 回饋計算引擎
@@ -85,11 +85,26 @@ function applyOp(data, op) {
   if (op.t === 'missing') return;
   let b = data.bills.find((x) => x.month === op.month && x.bank === op.bank);
   if (!b) { b = { month: op.month, bank: op.bank, amount: null, paid: false }; data.bills.push(b); }
-  if (op.t === 'amount') b.amount = (op.v === '' || op.v === null) ? null : Number(op.v);
+  if (op.t === 'amount') b.amount = (op.v === '' || op.v === null) ? null : Number(op.v);   // 扣款日（due）由伺服器讀帳單填，App 不改
   else b.paid = op.v;
 }
 function saveCache() {
   try { localStorage.setItem(CACHE_KEY, JSON.stringify({ data: S.data, syncedAt: S.syncedAt })); } catch (e) {}
+}
+
+// 轉帳期限：帳單上讀到扣款日（繳款截止日）就用「扣款日前一天」；沒有就用「結帳日＋轉帳天數」估算
+function parseYmd(s) {
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(String(s || '').trim());
+  return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+}
+function deadlineOf(month, bk, bl) {
+  const debit = bl ? parseYmd(bl.due) : null;
+  if (debit) return { dl: addDays(debit, -1), debit };
+  return { dl: addDays(billDate(month, bk.billDay), bk.payDays), debit: null };
+}
+// 說明文字：「轉帳期限 12/24（扣款日 12/25）」或「轉帳期限約 12/20（估算）」
+function deadlineText(x) {
+  return x.debit ? '轉帳期限 ' + md(x.dl) + '（扣款日 ' + md(x.debit) + '）' : '轉帳期限約 ' + md(x.dl) + '（估算）';
 }
 
 // 一家銀行某個月的狀態
@@ -97,22 +112,22 @@ function status(month, bk, t) {
   const bl = billOf(month, bk.name);
   const bd = billDate(month, bk.billDay);
   const notify = addDays(bd, bk.buffer);
-  const dl = addDays(bd, bk.payDays);
+  const { dl, debit } = deadlineOf(month, bk, bl);
   const amount = bl ? bl.amount : null;
   if (amount === null) {
     if (t < bd) {
       const n = dayDiff(bd, t);
-      return { k: 'future', bd, dl, text: n === 1 ? '明天結帳' : (n <= 7 ? n + ' 天後結帳' : bk.billDay + ' 號結帳') };
+      return { k: 'future', bd, dl, debit, text: n === 1 ? '明天結帳' : (n <= 7 ? n + ' 天後結帳' : bk.billDay + ' 號結帳') };
     }
-    if (t < notify) return { k: 'waiting', bd, dl, text: '等帳單 ' + md(notify) };
-    return { k: 'fill', bd, dl, text: '帳單到了，填金額' };
+    if (t < notify) return { k: 'waiting', bd, dl, debit, text: '等帳單 ' + md(notify) };
+    return { k: 'fill', bd, dl, debit, text: '帳單到了，填金額' };
   }
-  if (amount === 0) return { k: 'zero', bd, dl, amount, text: '本期無消費' };
-  if (amount < 0) return { k: 'credit', bd, dl, amount, text: '退款／溢繳' };
-  if (bl.paid) return { k: 'paid', bd, dl, amount, text: '已轉帳' };
+  if (amount === 0) return { k: 'zero', bd, dl, debit, amount, text: '本期無消費' };
+  if (amount < 0) return { k: 'credit', bd, dl, debit, amount, text: '退款／溢繳' };
+  if (bl.paid) return { k: 'paid', bd, dl, debit, amount, text: '已轉帳' };
   const left = dayDiff(dl, t);
   return {
-    k: 'unpaid', bd, dl, amount, left,
+    k: 'unpaid', bd, dl, debit, amount, left,
     text: left > 0 ? md(dl) + ' 前轉' : (left === 0 ? '今天到期' : '逾期 ' + (-left) + ' 天'),
     cls: left < 0 ? 'late' : 'due'
   };
@@ -311,7 +326,7 @@ function homeHtml() {
   const fillRow = (x) => '<div class="row-fill"><div class="fill-top"><span class="dot" style="background:' + esc(x.bank.color) + '"></span><span class="name">' + esc(x.bank.name) + (x.month !== cur ? ' <span class="fm">' + mon(x.month) + ' 月帳單</span>' : '') + '</span><span class="hint">帳單到了，填金額</span></div>' +
     '<div class="fill-in"><label class="sr" for="fill-' + x.month + '-' + cssId(x.bank.name) + '">' + esc(x.bank.name) + ' 金額</label><input class="inp" id="fill-' + x.month + '-' + cssId(x.bank.name) + '" type="number" inputmode="numeric" placeholder="輸入金額" data-enter="save-fill" data-month="' + x.month + '" data-bank="' + esc(x.bank.name) + '">' +
     '<button class="btn" data-act="save-fill" data-input="fill-' + x.month + '-' + cssId(x.bank.name) + '" data-month="' + x.month + '" data-bank="' + esc(x.bank.name) + '">儲存</button></div>' +
-    '<div class="fill-note">' + x.bank.billDay + ' 號結帳・轉帳期限 ' + md(x.dl) + '。沒刷就填 0</div></div>';
+    '<div class="fill-note">' + x.bank.billDay + ' 號結帳・' + esc(deadlineText(x)) + '</div></div>';
   const fillKey = new Set(fills.map((x) => x.month + '|' + x.bank.name));
   const prevFills = fills.filter((x) => x.month !== cur);
   h += '<div class="sec">本月各家・點一家可以看明細</div><div class="box">' +
@@ -449,17 +464,16 @@ function recordsHtml() {
           '<label class="field" for="subCard">用哪張卡</label><select class="txt" id="subCard">' + cardOpts + '</select>' +
           '<label class="field" for="subCh">通路</label><select class="txt" id="subCh">' + chOpts + '</select>' +
           '<div style="display:flex;gap:8px"><div style="flex:1"><label class="field" for="subAmt">金額</label><input class="txt num" id="subAmt" type="number" inputmode="numeric"></div><div style="width:110px"><label class="field" for="subDay">每月幾號</label><input class="txt num" id="subDay" type="number" inputmode="numeric" min="1" max="31"></div></div>' +
-          '<button class="btn" style="width:100%;margin-top:12px" data-act="sub-add">新增</button></details>' +
-          '<div class="foot">每月 1 號就先從加碼額度扣掉，選卡時不會高估剩餘額度。</div>';
+          '<button class="btn" style="width:100%;margin-top:12px" data-act="sub-add">新增</button></details>';
       }) + '</div>';
 
     // 2. 本月刷卡（預設收合）
     const list = (S.data.ledger || []).filter((e) => String(e.date).slice(0, 7) === cur).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
     const sum = list.filter((e) => e.source !== '校正').reduce((x, e) => x + e.amount, 0);
     h += '<div class="box acc" style="margin-top:12px">' + foldRow('led', '選卡記下的', list.length ? list.filter((e) => e.source !== '校正').length + ' 筆・' + money(sum) : '這個月還沒有', () =>
-      '<div class="foot" style="margin:0 0 8px">只算你按「就刷這張」記下的，沒透過選卡就刷的不在這裡，所以會比帳單金額少。</div><div class="box">' + (list.length ? list.map((e) => '<div class="led"><span class="d num">' + mon(e.date.slice(0, 7)) + '/' + parseInt(e.date.slice(8), 10) + '</span><span class="m"><span class="c">' + esc(chName(e.channel)) + (e.source !== '查卡' ? ' <i>' + esc(e.source) + '</i>' : '') + '</span><span class="k">' + esc(short(e.card)) + '</span></span><span class="a num">' + money(e.amount) + '</span>' +
+      '<div class="foot" style="margin:0 0 8px">只含選卡記下的</div><div class="box">' + (list.length ? list.map((e) => '<div class="led"><span class="d num">' + mon(e.date.slice(0, 7)) + '/' + parseInt(e.date.slice(8), 10) + '</span><span class="m"><span class="c">' + esc(chName(e.channel)) + (e.source !== '查卡' ? ' <i>' + esc(e.source) + '</i>' : '') + '</span><span class="k">' + esc(short(e.card)) + '</span></span><span class="a num">' + money(e.amount) + '</span>' +
         '<button class="x" data-act="led-del" data-id="' + esc(e.id) + '" aria-label="刪除這筆">×</button></div>').join('')
-        : '<div class="log">這個月還沒有記錄。選卡時按「就刷這張」就會記在這裡。</div>') + '</div>') + '</div>';
+        : '<div class="log">這個月還沒有記錄</div>') + '</div>') + '</div>';
   }
   // 3. 歷史：折線圖 + 歷年帳單 + 年度統計
   h += chartHtml() + historyHtml() + '</main>';
@@ -491,13 +505,13 @@ function monthRowHtml(m, b) {
   const canPay = amount != null && amount > 0;
   const paid = !!(bl && bl.paid) && canPay;
   const id = 'medit-' + cssId(b.name);
-  const info = b.billDay + ' 號結帳' + (st.dl ? '・轉帳期限 ' + md(st.dl) : '') + '・沒刷就填 0';
+  const info = b.billDay + ' 號結帳' + (st.dl ? '・' + deadlineText(st) : '');
   return '<div class="acc-open' + (S.view.flash === b.name ? ' flash' : '') + '">' + row + '<div class="acc-body">' +
     '<div class="medit"><button class="btn ghost pm" data-act="neg" data-input="' + id + '" aria-label="切換正負號（退款用）">±</button>' +
     '<label class="sr" for="' + id + '">' + esc(b.name) + ' 金額</label><input class="inp" id="' + id + '" type="text" inputmode="numeric" autocomplete="off" placeholder="輸入金額" value="' + (amount == null ? '' : amount) + '" data-enter="msave" data-bank="' + esc(b.name) + '">' +
     '<button class="btn" data-act="msave" data-bank="' + esc(b.name) + '">儲存</button></div>' +
-    '<div class="fill-note">' + esc(info) + '。退款或溢繳按「±」輸入負數</div>' +
-    '<div class="set-row"><div class="t"><div>已轉帳到扣款帳戶</div><div>' + (!canPay ? '先填金額才能標記' : !paid ? '轉完記得打開' : (bl.paidAt ? '標記於 ' + esc(String(bl.paidAt).slice(5, 16)) : '已標記')) + '</div></div>' +
+    '<div class="fill-note">' + esc(info) + '</div>' +
+    '<div class="set-row"><div class="t"><div>已轉帳到扣款帳戶</div><div>' + (paid ? (bl.paidAt ? '標記於 ' + esc(String(bl.paidAt).slice(5, 16)) : '已標記') : '') + '</div></div>' +
     '<button class="switch" role="switch" aria-checked="' + paid + '" aria-label="' + esc(b.name) + ' 已轉帳" data-act="toggle-paid" data-month="' + m + '" data-bank="' + esc(b.name) + '"' + (canPay ? '' : ' disabled') + '></button></div>' +
     '</div></div>';
 }
@@ -512,7 +526,7 @@ function monthListHtml(m) {
 function monthHtml() {
   const m = S.view.month;
   return monthHead(m) + '<main><div class="box acc mlist" id="mlist">' + monthListHtml(m) + '</div>' +
-    '<div class="foot">點一家展開，改完按「儲存」，會自動跳到下一家還沒填的。按錯可以點下方提示的「復原」。</div></main>';
+    '</main>';
 }
 function patchMonth() {
   const m = S.view.month;
@@ -557,8 +571,8 @@ function calendarHtml() {
   list.forEach((b) => {
     const bd = billDate(cur, b.billDay).getDate();
     (bill[bd] = bill[bd] || []).push(b);
-    const dl = addDays(billDate(cur, b.billDay), b.payDays);
-    if (dl.getMonth() === mo) (due[dl.getDate()] = due[dl.getDate()] || []).push(b);
+    const { dl } = deadlineOf(cur, b, billOf(cur, b.name));
+    if (dl.getMonth() === mo && dl.getFullYear() === y) (due[dl.getDate()] = due[dl.getDate()] || []).push(b);
   });
   let cells = ['日', '一', '二', '三', '四', '五', '六'].map((x) => '<div class="h">' + x + '</div>').join('');
   for (let i = 0; i < first; i++) cells += '<div class="c"></div>';
@@ -571,14 +585,16 @@ function calendarHtml() {
   list.forEach((b) => {
     const bd = billDate(cur, b.billDay);
     ev.push({ d: bd, b, tag: '結帳' });
-    ev.push({ d: addDays(bd, b.payDays), b, tag: '轉帳期限' });
+    const x = deadlineOf(cur, b, billOf(cur, b.name));
+    ev.push({ d: x.dl, b, tag: x.debit ? '轉帳期限' : '轉帳期限（估）' });
+    if (x.debit) ev.push({ d: x.debit, b, tag: '扣款日' });
   });
   ev.sort((a, b) => a.d - b.d || (a.tag === '結帳' ? -1 : 1));
-  const rows = ev.map((e) => '<div class="row' + (e.d < t ? ' muted' : '') + '"><span class="num" style="width:44px;font-size:14px">' + md(e.d) + '</span><span class="dot" style="background:' + esc(e.b.color) + '"></span><span class="name">' + esc(e.b.name) + '</span><span class="st' + (e.tag === '轉帳期限' ? ' due' : '') + '">' + e.tag + '</span></div>').join('');
+  const rows = ev.map((e) => '<div class="row' + (e.d < t ? ' muted' : '') + '"><span class="num" style="width:44px;font-size:14px">' + md(e.d) + '</span><span class="dot" style="background:' + esc(e.b.color) + '"></span><span class="name">' + esc(e.b.name) + '</span><span class="st' + (e.tag.indexOf('轉帳期限') === 0 ? ' due' : '') + '">' + e.tag + '</span></div>').join('');
   return '<header class="hd">' + backBar(y + ' 年 ' + (mo + 1) + ' 月') +
     '<div class="legend"><span><span class="dot" style="width:12px;height:12px;background:var(--accent)"></span>結帳日</span><span><span class="dot" style="width:6px;height:6px;background:#fff"></span>轉帳期限</span></div></header>' +
     '<main><div class="cal">' + cells + '</div><div class="sec">依日期</div><div class="box">' + rows + '</div>' +
-    (banks().some((b) => b.idle) ? '<div class="foot">閒置的銀行不顯示在日曆上。</div>' : '') + '</main>';
+    '</main>';
 }
 
 // ===== 年度統計 =====
@@ -653,11 +669,10 @@ function sectionBody(sec) {
   if (sec === 'banks') {
     h += '<div class="box">' + banks().slice().sort(byDay).map((b) => '<div class="set-row"><div class="t"><div><span class="dot" style="background:' + esc(b.color) + ';margin-right:6px"></span>' + esc(b.name) + '</div><div>' + b.billDay + ' 號結帳・帳單約 ' + b.buffer + ' 天後到・結帳後 ' + b.payDays + ' 天內轉帳</div></div>' +
       '<button class="switch" role="switch" aria-checked="' + b.idle + '" aria-label="' + esc(b.name) + ' 閒置" data-act="idle" data-bank="' + esc(b.name) + '"></button></div>').join('') + '</div>' +
-      '<div class="foot">開關打開＝閒置：帳單頁收起來，LINE 只在帳單寄達日問一次；那個月有帳單時會自動回到列表。結帳日、轉帳天數要改，跟 Claude 說。</div>';
+      '<div class="foot">打開＝閒置，收在下面；讀到帳單有金額會自動移出</div>';
   } else if (sec === 'cards') {
     h += '<div class="box">' + cards.map((c) => '<div class="set-row"><div class="t"><div>' + esc(c.name) + '</div><div>' + esc(c.reward) + '</div></div>' +
-      '<button class="switch" role="switch" aria-checked="' + (c.recommend !== false) + '" aria-label="推薦 ' + esc(c.name) + '" data-act="cardrec" data-card="' + esc(c.name) + '"></button></div>').join('') + '</div>' +
-      '<div class="foot">開關關掉的卡，選卡時不會出現在推薦裡。</div>';
+      '<button class="switch" role="switch" aria-checked="' + (c.recommend !== false) + '" aria-label="推薦 ' + esc(c.name) + '" data-act="cardrec" data-card="' + esc(c.name) + '"></button></div>').join('') + '</div>';
   } else if (sec === 'promos' && E) {
     const ps = myPromos();
     h += ps.length ? '<div class="box">' + ps.map((p) => {
@@ -665,15 +680,13 @@ function sectionBody(sec) {
       return '<div class="set-row"><div class="t"><div>' + esc(p.label) + (p.c ? ' <span class="tag">待查證</span>' : '') + '</div><div>' + esc(p.need) + '<br>' + esc(p.how) + '<br>到 ' + esc(p.until.slice(5).replace('-', '/')) + (p.monthly ? '・每月要重領，這個開關下個月會自動關掉' : '') + '</div></div>' +
         '<button class="switch" role="switch" aria-checked="' + on + '" aria-label="' + esc(p.label) + ' 已領券" data-act="promo" data-id="' + esc(p.id) + '"></button></div>';
     }).join('') + '</div>' : '<div class="box"><div class="log">你的卡目前沒有要領券或登錄的活動</div></div>';
-    h += '<div class="foot">領了券或登錄成功就打開，選卡才會把加碼算進去；沒打開時，選卡結果會提醒「領券可再加 X%」。開關只存在這支手機。</div>';
+    h += '<div class="foot">只存在這支手機</div>';
   } else if (sec === 'rules' && E) {
     const list = checkList();
     h += '<div class="box"><div class="set-row"><div class="t"><div>規則版本 ' + esc(E.rules.version) + '</div><div>' + E.rules.cards.length + ' 張卡、' + E.channels.length + ' 個通路</div></div></div></div>' +
-      '<div class="sec">待查證（' + checkCount() + ' 條）</div><div class="box">' + list.map((x) => '<div class="log">' + esc(x) + '</div>').join('') + '</div>' +
-      '<div class="foot">找到可信的資料，把連結或截圖給 Claude，核對後會更新上來。</div>';
+      '<div class="sec">待查證（' + checkCount() + ' 條）</div><div class="box">' + list.map((x) => '<div class="log">' + esc(x) + '</div>').join('') + '</div>';
   } else if (sec === 'token') {
-    h += '<div class="box"><div class="set-row"><div class="t"><div>連線金鑰</div><div>' + (window.CM_MOCK ? '預覽模式' : '已設定，只存在這支手機') + '</div></div><button class="btn ghost" data-act="token-reset">更換</button></div></div>' +
-      '<div class="foot">懷疑金鑰外洩時，在 Apps Script 換一組新的，再到這裡輸入。</div>';
+    h += '<div class="box"><div class="set-row"><div class="t"><div>連線金鑰</div><div>' + (window.CM_MOCK ? '預覽模式' : '已設定，只存在這支手機') + '</div></div><button class="btn ghost" data-act="token-reset">更換</button></div></div>';
   } else if (sec === 'log') {
     h += '<div class="box">' + (!S.logs ? '<div class="log">讀取中…</div>' : !S.logs.length ? '<div class="log">還沒有紀錄</div>' : S.logs.map((l) => '<div class="log"><b>' + esc(l.action) + '</b>・' + esc(l.detail) + '<br>' + esc(l.time) + '</div>').join('')) + '</div>';
   }
@@ -744,7 +757,7 @@ function resultsHtml() {
   }
   if (split) h += '<div class="split"><div class="sp-t">可以分兩次結帳的話，這樣刷比較多</div>' +
     [['①', split.a], ['②', split.b]].map(([n, x]) => '<div class="sp-r"><span>' + n + ' ' + esc(short(x.card)) + '</span><span class="num">' + money(x.amount) + '・' + x.rate.toFixed(1) + '%</span><button class="btn ghost sp-b" data-act="use-split" data-card="' + esc(x.card) + '" data-amt="' + x.amount + '">記這筆</button></div>').join('') +
-    '<div class="sp-s">合計約 ' + money(split.total) + '，比全刷第一名多 ' + money(split.total - split.single) + '。刷完一筆按「記這筆」，金額會自動換成剩下的。</div></div>';
+    '<div class="sp-s">合計約 ' + money(split.total) + '，比全刷第一名多 ' + money(split.total - split.single) + '</div></div>';
   h += shown.map((r, i) => '<div class="res' + (i === 0 ? ' top' : '') + '"><div class="res-h"><span class="rk" style="background:' + esc(bankColor(r.bank)) + '">' + (i + 1) + '</span><span class="nm">' + esc(r.card) + '</span><span class="rt num">' + r.rate.toFixed(1) + '%</span></div>' +
     '<div class="res-s"><span class="res-u">' +
       (r.plan ? '<button class="plan-pill' + (r.planOn ? ' on' : '') + '" data-act="plan-pill" data-card="' + esc(r.card) + '" data-plan="' + esc(r.plan) + '">⇄ ' + (r.planOn ? esc(r.plan) : '要切 ' + esc(r.plan) + '（沒切 ' + r.planBase + '%）') + '</button>' : esc(r.unit)) +
@@ -954,7 +967,7 @@ document.addEventListener('keydown', (e) => {
 function saveFill(input, month, bank) {
   if (!input) return;
   const raw = input.value.trim();
-  if (raw === '' || !isFinite(Number(raw))) { toast('請輸入金額，沒刷就填 0'); input.focus(); return; }
+  if (raw === '' || !isFinite(Number(raw))) { toast('請輸入金額'); input.focus(); return; }
   doOp({ t: 'amount', month, bank, v: Number(raw) }, bank + ' 已存 ' + money(Number(raw)));
 }
 
