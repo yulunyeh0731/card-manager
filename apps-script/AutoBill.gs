@@ -1,11 +1,12 @@
 // ==========================================
-// 信用卡管家 — 自動讀帳單 AutoBill.gs  v1.3
+// 信用卡管家 — 自動讀帳單 AutoBill.gs  v1.4
 // 放在「信用卡管家」同一個 Apps Script 專案裡，當成新的檔案（跟 Code.gs 並排）。
 // 會用到 Code.gs 裡的函式（readBanks_、readBills_、addLog_、sendLinePush…），所以 Code.gs 不用改。
 //
 // 做什麼：
 //   每天早上看 Gmail 有沒有新的信用卡帳單 → 打開加密的 PDF（或直接讀信件內容）→
 //   找出「本期應繳總金額」和「繳款截止日」→ 填進「帳單」分頁的金額欄 → LINE 告訴你填了什麼。
+//   順便檢查帳單裡有沒有年費、利息、手續費，或金額比平常高很多，有的話一起告訴你。
 //
 // 密碼怎麼來：
 //   銀行的帳單密碼都是用「身分證字號」和「生日」組出來的。你只要在「專案設定 → 指令碼屬性」填一次：
@@ -37,7 +38,7 @@
 //   autoBillDump()   診斷：最近 45 天每封 PDF 帳單都讀一次並印出結果，讀不到的印出 PDF 內容。
 // ==========================================
 
-var AB_VERSION = '1.3';
+var AB_VERSION = '1.4';
 
 // 每家銀行怎麼讀。bank 要跟「銀行設定」分頁的銀行名稱一模一樣。
 //   from     寄件人（Gmail 搜尋用）
@@ -205,9 +206,12 @@ async function abMain_(opt) {
       var wake = idle && r.amount > 0;
       if (dry) {
         Logger.log('🔎 試跑 ' + label + ' → ' + line + (r.closing ? '，結帳日 ' + r.closing : '') + '，依據：' + r.how + (wake ? '（正式跑會移出閒置）' : ''));
+        if (kind === 'main') abOddities_(c, r, true).forEach(function (x) { Logger.log('   ' + x); });
         continue;
       }
+      var odd = kind === 'main' ? abOddities_(c, r) : [];
       var w = abWriteAmount_(r.month, c.bank, r.amount, r.due);
+      odd.forEach(function (x) { notes.push(x); });
       if (wake) {
         try {
           setIdle_(c.bank, false);
@@ -376,7 +380,7 @@ function abNotify_(filled, notes, failures) {
   if (!filled.length && !notes.length && !failures.length) { Logger.log('沒有新帳單。'); return; }
   var parts = [];
   if (filled.length) parts.push('🤖 已自動填入帳單金額：\n' + filled.map(function (s) { return '・' + s; }).join('\n'));
-  if (notes.length) parts.push('ℹ️ ' + notes.join('\nℹ️ '));
+  if (notes.length) parts.push(notes.map(function (n) { return /^(⚠️|‼️|📈|🔔)/.test(n) ? n : 'ℹ️ ' + n; }).join('\n'));
   if (failures.length) parts.push('❌ 讀不到（請手動填，詳情寄到你的 Gmail）：\n' + failures.map(function (f) { return '・' + f.label + '：' + f.msg; }).join('\n'));
   try { sendLinePush(parts.join('\n\n')); } catch (e) { Logger.log('LINE 通知失敗：' + e); }
 
@@ -477,7 +481,11 @@ async function abReadPdfAttachments_(m, c, pws) {
       if (r.amount == null && c.layout === 'ubot') r = abUbotLayout_(lines, m.getDate());
       // 截止日的欄位名稱是圖片時（星展）：找「結帳日、截止日」並排的那一行
       if (r.amount != null && !r.due) { var pr = abDatePair_(lines, m.getDate()); if (pr) { r.due = pr.due; r.closing = pr.closing; } }
-      if (r.amount != null) { r.how = ordered[i].getName() + '：' + r.how; return r; }
+      if (r.amount != null) {
+        r.how = ordered[i].getName() + '：' + r.how;
+        if (c.layout !== 'scb') { r.fees = abFees_(lines); r.yearFees = abYearFees_(lines); }   // 渣打的中文是圖片，讀不到
+        return r;
+      }
       lastErr = abErr_('notFound', '帳單打開了，但找不到「本期應繳總金額」');
       Logger.log('（' + ordered[i].getName() + ' 找不到金額。找到的前幾行：\n' + abPreview_(lines) + '）');
     } catch (e) { lastErr = e; if (e.abCode === 'badPassword' || e.abCode === 'notEncrypted') break; }
@@ -763,6 +771,66 @@ function abUbotLayout_(lines, ref) {
 }
 
 // 同一行有兩個日期：前一個在收信日之前（結帳日）、後一個在收信日之後（截止日），相差 10～35 天
+// ==========================================
+// 帳單異常：費用、利息、金額暴增
+// ==========================================
+// 消費明細裡的費用行：開頭是日期、含「年費／手續費／服務費／利息／違約金／滯納金」、最後一個是正的金額
+var AB_FEE_RE = /年費|手續費|服務費|利息|違約金|滯納金/;
+function abFees_(lines) {
+  var out = [];
+  lines.forEach(function (L) {
+    var t = String(L.text || '').trim();
+    if (!AB_FEE_RE.test(t)) return;
+    var toks = t.split(/\s+/);
+    if (!/^\d{2,4}\/\d{1,2}(\/\d{1,2})?$/.test(toks[0])) return;
+    var v = abMoney_(toks[toks.length - 1]);
+    if (v == null || v <= 0) return;
+    var m = t.match(/[^\s\d\/.,\-]*(年費|手續費|服務費|利息|違約金|滯納金)/);
+    out.push({ name: m ? m[0] : '費用', amount: v });
+  });
+  return out;
+}
+// 法定揭露：「本年度截至本期…利息及費用累計金額分別為 X 元及 Y 元」
+function abYearFees_(lines) {
+  var t = lines.map(function (L) { return L.text; }).join('').replace(/\s+/g, '');
+  var m = t.match(/利息及費用累計金額分別為[^\d]{0,6}([\d,]+(?:\.\d+)?)[^\d]{0,4}及[^\d]{0,6}([\d,]+(?:\.\d+)?)/);
+  if (!m) return null;
+  return { interest: Number(m[1].replace(/,/g, '')), fees: Number(m[2].replace(/,/g, '')) };
+}
+// 整理成 LINE 要說的話（dry＝試跑，不存狀態）
+function abOddities_(c, r, dry) {
+  var out = [], mLabel = parseInt(r.month.split('-')[1], 10) + ' 月';
+  // 1) 費用明細
+  if (r.fees && r.fees.length) {
+    var g = {}, order = [], total = 0;
+    r.fees.forEach(function (f) { if (!g[f.name]) { g[f.name] = { n: 0, sum: 0 }; order.push(f.name); } g[f.name].n++; g[f.name].sum += f.amount; total += f.amount; });
+    var hasInterest = order.some(function (n) { return /利息|違約金|滯納金/.test(n); });
+    out.push((hasInterest ? '‼️ ' : '⚠️ ') + c.bank + ' ' + mLabel + '帳單有費用 ' + money_(total) + '：' +
+      order.map(function (n) { return n + (g[n].n > 1 ? ' ×' + g[n].n : '') + ' ' + money_(g[n].sum); }).join('、') +
+      (r.yearFees ? '（今年累計費用 ' + money_(r.yearFees.fees) + (r.yearFees.interest ? '、利息 ' + money_(r.yearFees.interest) : '') + '）' : ''));
+  }
+  // 2) 今年累計利息變多了（明細沒抓到時的保險）
+  if (r.yearFees) {
+    var key = 'AB_YF_' + (c.key || c.bank), props = PropertiesService.getScriptProperties();
+    var prev = null; try { prev = JSON.parse(props.getProperty(key) || 'null'); } catch (e) {}
+    var year = r.month.slice(0, 4);
+    if (prev && prev.year === year && r.yearFees.interest > prev.interest && !(r.fees || []).some(function (f) { return /利息/.test(f.name); })) {
+      out.push('‼️ ' + c.bank + ' ' + mLabel + '帳單：今年累計利息從 ' + money_(prev.interest) + ' 變成 ' + money_(r.yearFees.interest) + '，可能有循環利息，請看一下帳單。');
+    }
+    if (!dry && (!prev || prev.month <= r.month)) props.setProperty(key, JSON.stringify({ year: year, month: r.month, interest: r.yearFees.interest, fees: r.yearFees.fees }));
+  }
+  // 3) 金額比平常高很多：超過近 6 個月中位數的 2 倍，而且多 1 萬以上
+  if (r.amount > 0) {
+    var hist = readBills_().filter(function (b) { return b.bank === c.bank && b.month < r.month && b.amount > 0; })
+      .sort(function (a, b) { return a.month < b.month ? 1 : -1; }).slice(0, 6).map(function (b) { return b.amount; }).sort(function (a, b) { return a - b; });
+    if (hist.length >= 3) {
+      var mid = hist.length % 2 ? hist[(hist.length - 1) / 2] : (hist[hist.length / 2 - 1] + hist[hist.length / 2]) / 2;
+      if (r.amount > mid * 2 && r.amount - mid > 10000) out.push('📈 ' + c.bank + ' ' + mLabel + ' ' + money_(r.amount) + '，比近 6 個月一般的金額（約 ' + money_(mid) + '）高很多。');
+    }
+  }
+  return out;
+}
+
 function abDatePair_(lines, ref) {
   for (var i = 0; i < lines.length; i++) {
     if (lines[i].page !== 1) continue;

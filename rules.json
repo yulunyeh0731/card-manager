@@ -1,6 +1,6 @@
 {
- "version": "2026-12-03k",
- "note": "由 Claude 維護。c=待查證，until=規則到期日，g=加碼額度群組，any=不限付款方式，pay=用行動支付付款時的規則，round=逐筆捨去方式，promos=容易領的券",
+ "version": "2026-12-12a",
+ "note": "由 Claude 維護。c=待查證，until=規則到期日，g=加碼額度群組，any=不限付款方式，pay=用行動支付付款時的規則，round=逐筆捨去方式，promos=容易領的券，url=活動官網，open=各月券開放領取時間",
  "fee": 1.5,
  "channels": [
   {
@@ -2656,7 +2656,13 @@
      "t": "到 12/31"
     }
    ],
-   "short": "券額度"
+   "short": "券額度",
+   "url": "https://www.taishinbank.com.tw/TSB/personal/credit/intro/overview/future/77509a62-84c5-11f0-b432-0050568c09e3",
+   "open": {
+    "2026-10": "2026-09-30T10:00",
+    "2026-11": "2026-10-30T10:00",
+    "2026-12": "2026-11-30T10:00"
+   }
   }
  ]
 }

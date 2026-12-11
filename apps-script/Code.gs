@@ -1,5 +1,5 @@
 // ==========================================
-// 信用卡管家 — Apps Script v2.0
+// 信用卡管家 — Apps Script v2.7
 // 整份取代用：把 Code.gs 內容全部刪掉，貼上這份即可。
 // 機密值（API_TOKEN、LINE_TOKEN、USER_ID、APP_URL）一律放在「專案設定 → 指令碼屬性」，不寫在這裡。
 //
@@ -7,6 +7,7 @@
 //   一、LINE 每日提醒（startCheck，沿用原本的每日觸發器）
 //   二、網頁 App 的 API（只接受 POST，金鑰不放網址）
 //   三、一次性搬家：migrateToV2()（把舊的寬表複製成一列一筆，舊分頁原封不動保留）
+//   四、LINE 按鈕：每日報告的「已轉帳」「券已領」按鈕（LINE webhook 送回這支程式的 doPost）
 // ==========================================
 
 var SH = {
@@ -209,7 +210,7 @@ function startCheck() {
     var dlx = deadlineOf_(b, c), deadline = dlx.deadline;
     if (today < notify) return;                    // 帳單還沒寄到
     var mLabel = parseInt(b.month.split('-')[1], 10) + '月';
-    var link = appUrl ? '\n👉 ' + appUrl + (appUrl.indexOf('?') > -1 ? '&' : '?') + 'go=month&m=' + b.month + '&bank=' + encodeURIComponent(b.bank) + '&openExternalBrowser=1' : '';
+    var link = '';   // 連結改成訊息下方的「打開 App」按鈕
 
     if (b.amount === null) {
       if (c.idle) {
@@ -225,15 +226,22 @@ function startCheck() {
     var left = Math.round((deadline - today) / 86400000);
     var when = left > 0 ? '剩 ' + left + ' 天' : (left === 0 ? '今天到期' : '已過期限 ' + (-left) + ' 天 ‼️');
     items.push({
-      due: deadline,
+      due: deadline, pay: { month: b.month, bank: b.bank },
       text: '💸【' + mLabel + ' ' + b.bank + '】還沒轉帳 ' + money_(b.amount) + '\n轉帳期限 ' + fmt_(deadline, 'M/d') + '（' + when + '）' +
-        (dlx.debit ? '・扣款日 ' + fmt_(dlx.debit, 'M/d') : '・估算') + link
+        (dlx.debit ? '・扣款日 ' + fmt_(dlx.debit, 'M/d') : '・估算')
     });
   });
 
-  if (!items.length) { Logger.log('檢查完畢，沒有待處理帳單。'); return; }
+  // 每月要重領的券（照 rules.json，還有效的才提醒；按「已領」或「這個月不領」就不再提醒）
+  var promos = [];
+  try { promos = promoReminders_(today); } catch (e) { Logger.log('讀券資料失敗：' + e); }
+
+  if (!items.length && !promos.length) { Logger.log('檢查完畢，沒有待處理帳單。'); return; }
   items.sort(function (a, b) { return a.due - b.due; });
-  sendLinePush('📅 ' + fmt_(today, 'MM/dd') + ' 帳單報告：\n\n' + items.map(function (x) { return x.text; }).join('\n\n'));
+  var msg = reportMessage_('📅 ' + fmt_(today, 'MM/dd') + ' 帳單報告', items, promos, appUrl);
+  if (!sendLineMessages_([msg])) {   // Flex 送不出去就退回純文字
+    sendLinePush(msg.altText);
+  }
 }
 
 function sendLinePush(msg) {
@@ -255,6 +263,18 @@ function sendLinePush(msg) {
   }
 }
 
+// 送一則或多則 LINE 訊息（文字或 Flex）。成功回傳 true
+function sendLineMessages_(messages) {
+  var token = prop_('LINE_TOKEN'), userId = prop_('USER_ID');
+  if (!token || !userId) { Logger.log('❌ 尚未設定 LINE_TOKEN 或 USER_ID'); return false; }
+  var res = UrlFetchApp.fetch('https://api.line.me/v2/bot/message/push', {
+    method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + token },
+    payload: JSON.stringify({ to: userId, messages: messages }), muteHttpExceptions: true
+  });
+  if (res.getResponseCode() !== 200) { Logger.log('LINE 推播失敗：' + res.getResponseCode() + ' ' + res.getContentText()); return false; }
+  return true;
+}
+
 function testLine() {
   sendLinePush('✅ 測試訊息：LINE 推播正常運作\n' + fmt_(new Date(), 'yyyy/MM/dd HH:mm'));
 }
@@ -269,6 +289,11 @@ function doGet() {
 function doPost(e) {
   var body = {};
   try { body = JSON.parse(e.postData.contents); } catch (err) { body = {}; }
+  // LINE 的 webhook（按了訊息裡的按鈕）
+  if (body && Array.isArray(body.events) && body.destination !== undefined) {
+    try { lineWebhook_(body.events); } catch (err) { Logger.log('LINE webhook 錯誤：' + err); }
+    return json_({ status: 'ok' });
+  }
   var out;
   try { out = handle_(body); } catch (err) { out = { status: 'error', message: String(err && err.message || err) }; }
   return json_(out);
@@ -601,4 +626,185 @@ function migrateToV2() {
 
   addLog_('搬家', '從「' + SH.OLD + '」複製 ' + rows.length + ' 筆到「' + SH.BILLS + '」');
   Logger.log('✅ 搬家完成：共 ' + rows.length + ' 筆。舊的「' + SH.OLD + '」分頁沒有被修改。');
+}
+
+
+// ==========================================
+// 四、LINE 按鈕（已轉帳、券已領）
+//   按鈕的資料有簽章（LINE_PB_SECRET，第一次用時自動產生，只存在指令碼屬性），
+//   而且只接受你自己的 LINE（USER_ID）按的，別人拿到網址也偽造不了。
+// ==========================================
+var RULES_URL = 'https://yulunyeh0731.github.io/card-manager/rules.json';
+
+function pbSecret_() {
+  var props = PropertiesService.getScriptProperties();
+  var s = props.getProperty('LINE_PB_SECRET');
+  if (!s) { s = Utilities.getUuid() + Utilities.getUuid(); props.setProperty('LINE_PB_SECRET', s); }
+  return s;
+}
+function pbSign_(payload) {
+  var raw = Utilities.computeHmacSha256Signature(payload, pbSecret_());
+  return Utilities.base64EncodeWebSafe(raw).replace(/=+$/, '').slice(0, 16);
+}
+function pbData_(parts) { var p = parts.join('|'); return p + '|' + pbSign_(p); }
+function pbParse_(data) {
+  var a = String(data || '').split('|');
+  if (a.length < 3) return null;
+  var sig = a.pop(), payload = a.join('|');
+  if (pbSign_(payload) !== sig) return null;
+  return a;
+}
+function shortBank_(name) { return String(name).replace('銀行', ''); }
+function monthLabel_(m) { return parseInt(m.split('-')[1], 10) + ' 月'; }
+
+// 每日報告的 Flex 訊息：上面是各項文字，下面是按鈕
+function reportMessage_(title, items, promos, appUrl) {
+  var body = [{ type: 'text', text: title, weight: 'bold', size: 'md' }];
+  items.forEach(function (x) { body.push({ type: 'separator', margin: 'md' }); body.push({ type: 'text', text: x.text, wrap: true, size: 'sm', margin: 'md' }); });
+  promos.forEach(function (p) { body.push({ type: 'separator', margin: 'md' }); body.push({ type: 'text', text: p.text, wrap: true, size: 'sm', margin: 'md' }); });
+
+  var btns = [];
+  var pays = items.filter(function (x) { return x.pay; }).map(function (x) { return x.pay; });
+  pays.forEach(function (p) {
+    btns.push(btn_('✅ ' + shortBank_(p.bank) + ' 已轉帳', pbData_(['paid', p.month, p.bank]), shortBank_(p.bank) + ' 已轉帳', true));
+  });
+  if (pays.length >= 2) {
+    btns.push(btn_('✅ 全部已轉（' + pays.length + ' 家）', pbData_(['paidall', pays.map(function (p) { return p.month + ':' + p.bank; }).join(',')]), '全部已轉帳', true));
+  }
+  promos.forEach(function (p) {
+    btns.push(btn_('🎟️ ' + p.short + ' 已領', pbData_(['promo', p.id, p.month, 'done']), p.label + ' 已領', false));
+    btns.push(btn_('這個月不領', pbData_(['promo', p.id, p.month, 'skip']), p.label + ' 這個月不領', false));
+    if (p.url) btns.push({ type: 'button', style: 'link', height: 'sm', action: { type: 'uri', label: '看活動官網', uri: p.url } });
+  });
+  if (appUrl) btns.push({ type: 'button', style: 'link', height: 'sm', action: { type: 'uri', label: '打開 App', uri: appUrl + (appUrl.indexOf('?') > -1 ? '&' : '?') + 'openExternalBrowser=1' } });
+
+  var alt = title + '\n' + items.concat(promos).map(function (x) { return x.text; }).join('\n');
+  var bubble = { type: 'bubble', body: { type: 'box', layout: 'vertical', contents: body } };
+  if (btns.length) bubble.footer = { type: 'box', layout: 'vertical', spacing: 'sm', contents: btns };
+  return { type: 'flex', altText: alt.slice(0, 390), contents: bubble };
+}
+function btn_(label, data, display, primary) {
+  return { type: 'button', style: primary ? 'primary' : 'secondary', height: 'sm', color: primary ? '#223A5E' : undefined,
+    action: { type: 'postback', label: label.slice(0, 40), data: data, displayText: display } };
+}
+
+// 這個月要提醒的券：rules.json 裡每月重領、這個月有效的券，開放日（open）到 10 號之間，還沒按「已領／不領」
+function promoReminders_(today) {
+  var rules = rulesJson_();
+  var cards = {};
+  readCards_().forEach(function (c) { if (c.recommend !== false) cards[c.name] = true; });
+  var t = fmt_(today, 'yyyy-MM-dd');
+  var props = PropertiesService.getScriptProperties();
+  var out = [];
+  (rules.promos || []).forEach(function (p) {
+    if (!p.monthly || !cards[p.card]) return;
+    // 哪個月的券：開放日已到的最晚那個月（例如 11/30 起就提醒 12 月券）
+    var cur = fmt_(today, 'yyyy-MM');
+    var next = fmt_(new Date(today.getFullYear(), today.getMonth() + 1, 1), 'yyyy-MM');
+    var month = (p.open && p.open[next] && t >= p.open[next].slice(0, 10)) ? next : cur;
+    var first = month + '-01', last = fmt_(new Date(parseInt(month.slice(0, 4), 10), parseInt(month.slice(5), 10), 0), 'yyyy-MM-dd');
+    if ((p.from && p.from > last) || p.until < first) return;          // 這個月沒有這個活動
+    var start = (p.open && p.open[month]) ? p.open[month].slice(0, 10) : first;
+    var stop = month + '-10';
+    if (t < start || t > stop) return;
+    if (props.getProperty('PROMO_' + p.id + '_' + month)) return;       // 已領或這個月不領
+    out.push({
+      id: p.id, month: month, label: p.label, short: p.short2 || p.label.replace(/券$/, '').trim().slice(0, 12),
+      text: '🎟️【' + monthLabel_(month) + ' 要重領的券】' + p.label + (p.c ? '（待查證）' : '') + '\n' + p.need +
+        '\n' + p.how + '\n活動到 ' + p.until.slice(5).replace('-', '/'),
+      url: p.url || ''
+    });
+  });
+  return out;
+}
+function rulesJson_() {
+  var cache = CacheService.getScriptCache();
+  var hit = cache.get('rules_json');
+  if (hit) return JSON.parse(hit);
+  var res = UrlFetchApp.fetch(RULES_URL + '?t=' + Date.now(), { muteHttpExceptions: true });
+  if (res.getResponseCode() !== 200) throw new Error('rules.json ' + res.getResponseCode());
+  var txt = res.getContentText('UTF-8');
+  try { cache.put('rules_json', txt, 3600); } catch (e) { /* 太大就不快取 */ }
+  return JSON.parse(txt);
+}
+
+// LINE webhook：處理按鈕
+function lineWebhook_(events) {
+  var me = prop_('USER_ID');
+  events.forEach(function (ev) {
+    if (!ev || ev.type !== 'postback' || !ev.source || ev.source.userId !== me) return;
+    var a = pbParse_(ev.postback && ev.postback.data);
+    var reply;
+    try { reply = a ? lineAction_(a) : { text: '這個按鈕看不懂，請到 App 裡操作。' }; }
+    catch (e) { reply = { text: '沒有成功：' + (e && e.message || e) }; }
+    if (reply) lineReply_(ev.replyToken, reply);
+  });
+}
+
+function lineAction_(a) {
+  var act = a[0];
+  if (act === 'ping') return { text: '✅ 按鈕連線正常！之後帳單報告裡的按鈕都可以直接按。' };
+  if (act === 'paid' || act === 'unpaid') {
+    var month = a[1], bank = a[2], v = act === 'paid';
+    var b = readBills_().filter(function (x) { return x.month === month && x.bank === bank; })[0];
+    if (!b) return { text: '找不到 ' + monthLabel_(month) + ' ' + bank + ' 的帳單。' };
+    if (b.paid === v) return { text: monthLabel_(month) + ' ' + bank + (v ? ' 已經標記過已轉帳了。' : ' 本來就是未轉帳。') };
+    saveOps_([{ t: 'paid', month: month, bank: bank, v: v }]);
+    return v
+      ? { text: '✅ ' + monthLabel_(month) + ' ' + bank + ' ' + money_(b.amount) + ' 已標記已轉帳', undo: pbData_(['unpaid', month, bank]) }
+      : { text: '↩️ ' + monthLabel_(month) + ' ' + bank + ' 已改回未轉帳' };
+  }
+  if (act === 'paidall' || act === 'unpaidall') {
+    var v2 = act === 'paidall';
+    var list = String(a[1] || '').split(',').map(function (x) { var i = x.indexOf(':'); return { month: x.slice(0, i), bank: x.slice(i + 1) }; });
+    var bills = readBills_();
+    var todo = list.filter(function (p) { var b = bills.filter(function (x) { return x.month === p.month && x.bank === p.bank; })[0]; return b && b.paid !== v2; });
+    if (!todo.length) return { text: v2 ? '這幾家都已經標記過已轉帳了。' : '這幾家本來就是未轉帳。' };
+    saveOps_(todo.map(function (p) { return { t: 'paid', month: p.month, bank: p.bank, v: v2 }; }));
+    var names = todo.map(function (p) { return shortBank_(p.bank); }).join('、');
+    return v2
+      ? { text: '✅ 已標記已轉帳：' + names, undo: pbData_(['unpaidall', todo.map(function (p) { return p.month + ':' + p.bank; }).join(',')]) }
+      : { text: '↩️ 已改回未轉帳：' + names };
+  }
+  if (act === 'promo' || act === 'promoundo') {
+    var id = a[1], m = a[2], key = 'PROMO_' + id + '_' + m, props = PropertiesService.getScriptProperties();
+    if (act === 'promoundo') { props.deleteProperty(key); addLog_('領券', m + ' ' + id + ' → 復原'); return { text: '↩️ 已復原，明天的報告會再提醒。' }; }
+    var how = a[3] === 'skip' ? 'skip' : 'done';
+    props.setProperty(key, how);
+    addLog_('領券', m + ' ' + id + ' → ' + (how === 'done' ? '已領' : '這個月不領'));
+    return { text: how === 'done' ? '🎟️ 記下了：' + monthLabel_(m) + '的券已領。記得在 App「我領的券」也打開，選卡才會算進去。' : '好，' + monthLabel_(m) + '這張券不再提醒。', undo: pbData_(['promoundo', id, m]) };
+  }
+  return { text: '這個按鈕看不懂，請到 App 裡操作。' };
+}
+
+function lineReply_(replyToken, r) {
+  var msg = { type: 'text', text: r.text };
+  if (r.undo) msg.quickReply = { items: [{ type: 'action', action: { type: 'postback', label: '復原', data: r.undo, displayText: '復原' } }] };
+  UrlFetchApp.fetch('https://api.line.me/v2/bot/message/reply', {
+    method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + prop_('LINE_TOKEN') },
+    payload: JSON.stringify({ replyToken: replyToken, messages: [msg] }), muteHttpExceptions: true
+  });
+}
+
+// 設定 LINE webhook 網址（只要跑一次）：把這支程式的網頁 App 網址設給 LINE，並測試
+function setupLineWebhook() {
+  var url = prop_('WEBHOOK_URL') || 'https://script.google.com/macros/s/AKfycby0g9KnyTNWDtEq3jjSK4LnmS9G3W5_PDfHUoPPd-e1JRdywbiXJckztFnj9PPxym_3qA/exec';
+  var h = { Authorization: 'Bearer ' + prop_('LINE_TOKEN') };
+  var r1 = UrlFetchApp.fetch('https://api.line.me/v2/bot/channel/webhook/endpoint', { method: 'put', contentType: 'application/json', headers: h, payload: JSON.stringify({ endpoint: url }), muteHttpExceptions: true });
+  Logger.log('設定網址：' + r1.getResponseCode() + ' ' + r1.getContentText());
+  var r2 = UrlFetchApp.fetch('https://api.line.me/v2/bot/channel/webhook/endpoint', { method: 'get', headers: h, muteHttpExceptions: true });
+  Logger.log('目前設定：' + r2.getContentText());
+  var r3 = UrlFetchApp.fetch('https://api.line.me/v2/bot/channel/webhook/test', { method: 'post', contentType: 'application/json', headers: h, payload: JSON.stringify({ endpoint: url }), muteHttpExceptions: true });
+  Logger.log('測試：' + r3.getContentText());
+  pbSecret_();
+}
+
+// 不等明天，現在就送一次帳單報告
+function testReport() { startCheck(); }
+
+// 送一則只有測試按鈕的訊息（按了不會改任何資料），確認 LINE 按鈕有接通
+function testLineButtons() {
+  var msg = reportMessage_('🔧 LINE 按鈕測試', [{ text: '按下面的按鈕，如果收到「按鈕連線正常」就代表設定好了。這個按鈕不會改任何資料。' }], [], '');
+  msg.contents.footer = { type: 'box', layout: 'vertical', contents: [btn_('測試按鈕', pbData_(['ping']), '測試按鈕', true)] };
+  Logger.log(sendLineMessages_([msg]) ? '已送出測試訊息，請到 LINE 按按鈕。' : '送出失敗，看上面的錯誤。');
 }
