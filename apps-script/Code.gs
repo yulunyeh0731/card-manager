@@ -802,6 +802,15 @@ function setupLineWebhook() {
 // 不等明天，現在就送一次帳單報告
 function testReport() { startCheck(); }
 
+// 查 LINE 機器人是哪個官方帳號、webhook 有沒有開（不會顯示金鑰）
+function lineBotInfo() {
+  var h = { Authorization: 'Bearer ' + prop_('LINE_TOKEN') };
+  var info = JSON.parse(UrlFetchApp.fetch('https://api.line.me/v2/bot/info', { headers: h, muteHttpExceptions: true }).getContentText() || '{}');
+  Logger.log('名稱：' + info.displayName + '｜ID：' + info.basicId + (info.premiumId ? '｜專屬ID：' + info.premiumId : '') + '｜回應模式：' + info.chatMode + '｜已讀：' + info.markAsReadMode);
+  var wh = JSON.parse(UrlFetchApp.fetch('https://api.line.me/v2/bot/channel/webhook/endpoint', { headers: h, muteHttpExceptions: true }).getContentText() || '{}');
+  Logger.log('Webhook：' + (wh.active ? '已開啟' : '關閉'));
+}
+
 // 送一則只有測試按鈕的訊息（按了不會改任何資料），確認 LINE 按鈕有接通
 function testLineButtons() {
   var msg = reportMessage_('🔧 LINE 按鈕測試', [{ text: '按下面的按鈕，如果收到「按鈕連線正常」就代表設定好了。這個按鈕不會改任何資料。' }], [], '');
