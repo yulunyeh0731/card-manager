@@ -70,20 +70,22 @@ export const queue = {
     }
     store(QUEUE_KEY, this.items);
   },
-  // 回傳 { sent, error }
+  // 回傳 { sent, error, busy }
   async flush() {
-    if (this.flushing || !this.items.length) return { sent: 0 };
+    if (this.flushing) return { sent: 0, busy: true };   // 上一批還在送：它送完會接著送剩下的
+    if (!this.items.length) return { sent: 0 };
     this.flushing = true;
     try {
       const batch = this.items.slice(0, 50);
       await call('save', { ops: batch });
-      this.items = this.items.slice(batch.length);
+      // 只移除剛送出的那幾筆；送出途中新加的修改（可能取代了同一家的舊修改）要留著下次送
+      this.items = this.items.filter((x) => !batch.includes(x));
       store(QUEUE_KEY, this.items);
       return { sent: batch.length };
     } catch (e) {
       if (e instanceof ServerError) {
         // 資料被拒絕：丟掉這批，避免永遠卡住，並讓畫面重新讀取伺服器資料
-        this.items = this.items.slice(Math.min(50, this.items.length));
+        this.items = this.items.filter((x) => !batch.includes(x));
         store(QUEUE_KEY, this.items);
       }
       return { sent: 0, error: e };

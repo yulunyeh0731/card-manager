@@ -1,7 +1,7 @@
 import { api, queue, token, TokenError, ServerError } from './api.js';
 import { makeEngine } from './engine.js';
 
-const VERSION = '2.7';
+const VERSION = '2.8';
 const CACHE_KEY = 'cm_cache_v2';
 const RULES_KEY = 'cm_rules_v1';
 let E = null;   // 回饋計算引擎
@@ -181,6 +181,7 @@ async function load() {
 async function flush() {
   if (!queue.items.length) return;
   const r = await queue.flush();
+  if (r.busy) return;   // 已經有一次在送出，不要重複呼叫（以前這裡會無限循環，整個 App 卡死）
   if (r.error) {
     if (r.error instanceof TokenError) { token.clear(); S.needSetup = true; render(); return; }
     if (r.error instanceof ServerError) { toast('有一筆修改被拒絕：' + r.error.message); load(); return; }
