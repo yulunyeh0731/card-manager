@@ -1,5 +1,5 @@
 // ==========================================
-// 信用卡管家 — 自動讀帳單 AutoBill.gs  v1.4
+// 信用卡管家 — 自動讀帳單 AutoBill.gs  v1.5
 // 放在「信用卡管家」同一個 Apps Script 專案裡，當成新的檔案（跟 Code.gs 並排）。
 // 會用到 Code.gs 裡的函式（readBanks_、readBills_、addLog_、sendLinePush…），所以 Code.gs 不用改。
 //
@@ -27,7 +27,7 @@
 //   例：台新現在是「身分證後 2 碼＋生日月日」，規則寫 {身分證後2}{月日}。
 //   特殊情況也可以直接填 PW_銀行代號（例如 PW_TAISHIN）＝整個密碼，會優先使用。
 //
-//   國泰世華的金額寫在信件內文，不用密碼。台北富邦的帳單只在銀行網頁上，這支程式讀不到。
+//   國泰世華的金額寫在信件內文，不用密碼。台北富邦 2026/12 起改成夾寄 PDF（密碼＝身分證字號）。
 //
 // 你會用到的函式（在編輯器上方選函式 → 執行）：
 //   autoBillTest()   試跑：讀每家最近一期帳單，只把結果寫在「執行紀錄」，不填表、不貼標籤。第一次一定先跑這個。
@@ -38,7 +38,7 @@
 //   autoBillDump()   診斷：最近 45 天每封 PDF 帳單都讀一次並印出結果，讀不到的印出 PDF 內容。
 // ==========================================
 
-var AB_VERSION = '1.4';
+var AB_VERSION = '1.5';
 
 // 每家銀行怎麼讀。bank 要跟「銀行設定」分頁的銀行名稱一模一樣。
 //   from     寄件人（Gmail 搜尋用）
@@ -67,8 +67,12 @@ var AB_BANKS = [
     files: [/信用卡帳單/, /繳款聯/] },
   { bank: '渣打銀行', from: 'scbebill@tw-standardchartered.com.tw', domain: 'standardchartered.com.tw',
     subject: /信用卡\s*\d{4}\s*年\s*\d{1,2}\s*月\s*電子月結單/, source: 'pdf', key: 'SCB', rule: '{身分證}',
-    files: [/\.pdf$/i], layout: 'scb' }   // 渣打 PDF 的文字是 EBCDIC 編碼，要先解碼
-  // 台北富邦：目前帳單只放在銀行網頁（要驗證碼）。12/11 已申請改成夾寄 PDF，等第一封寄來再加。
+    files: [/\.pdf$/i], layout: 'scb' },  // 渣打 PDF 的文字是 EBCDIC 編碼，要先解碼
+  { bank: '台北富邦', from: 'rs@cf.taipeifubon.com.tw', domain: 'taipeifubon.com.tw',
+    subject: /台北富邦銀行\s*\d{4}\s*年\s*\d{1,2}\s*月\s*信用卡帳單/, source: 'pdf', key: 'FUBON', rule: '{身分證}',
+    files: [/\.pdf$/i],
+    // 富邦同一個月會另外寄一封只有網頁連結的帳單（同主旨、同一串對話），沒附 PDF 的直接略過，不算讀不到
+    skipNoPdf: true }
 ];
 
 var AB_LABEL_DONE = '信用卡管家/已讀取';
@@ -115,7 +119,7 @@ async function autoBillDump() {
     if (c.source !== 'pdf' || !cfg[c.bank]) continue;   // 閒置的也檢查
     var msgs = [];
     GmailApp.search('from:' + c.from + ' newer_than:' + AB_LOOKBACK, 0, 30).forEach(function (t) {
-      t.getMessages().forEach(function (m) { if (c.subject.test(m.getSubject() || '')) msgs.push(m); });
+      t.getMessages().forEach(function (m) { if (c.subject.test(m.getSubject() || '') && !(c.skipNoPdf && !abHasPdf_(m))) msgs.push(m); });
     });
     for (var k = 0; k < msgs.length; k++) {
       var m = msgs[k], tag = c.bank + '（' + fmt_(m.getDate(), 'M/d') + ' 的信）';
@@ -258,6 +262,7 @@ async function autoBillRescan() {
     GmailApp.search('from:' + c.from + ' newer_than:' + AB_LOOKBACK, 0, 30).forEach(function (t) {
       t.getMessages().forEach(function (m) {
         var sj = m.getSubject() || '';
+        if (c.subject.test(sj) && c.skipNoPdf && !abHasPdf_(m)) return;
         if (c.subject.test(sj)) msgs.push({ msg: m, kind: 'main' });
         else if (c.backup && c.backup.subject.test(sj)) msgs.push({ msg: m, kind: 'backup' });
       });
@@ -282,6 +287,7 @@ function abFindMessages_(c, dry) {
   GmailApp.search(q, 0, 30).forEach(function (t) {
     t.getMessages().forEach(function (m) {
       var s = m.getSubject() || '';
+      if (c.subject.test(s) && c.skipNoPdf && !abHasPdf_(m)) return;
       if (c.subject.test(s)) out.push({ msg: m, kind: 'main' });
       else if (c.backup && c.backup.subject.test(s)) out.push({ msg: m, kind: 'backup' });
     });
@@ -294,6 +300,10 @@ function abFindMessages_(c, dry) {
     out = Object.keys(last).map(function (k) { return last[k]; });
   }
   return out;
+}
+
+function abHasPdf_(m) {
+  return m.getAttachments({ includeInlineImages: false }).some(function (a) { return /\.pdf$/i.test(a.getName()); });
 }
 
 function abQ_(name) { return '"' + name.replace(/\//g, '-') + '"'; }
