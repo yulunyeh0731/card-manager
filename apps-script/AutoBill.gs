@@ -248,6 +248,7 @@ async function abReadOne_(m, kind, c, bankCfg, props) {
   // 截止日要在收信日之後、60 天內
   if (r.due) { var dd = new Date(r.due + 'T23:59:59+08:00'); if (dd < m.getDate() || dd - m.getDate() > 60 * 86400000) r.due = null; }
   if (r.amount == null) throw abErr_('notFound', '帳單打開了，但找不到「本期應繳總金額」');
+  if (r.amount <= 0) r.due = null;   // 不用繳款就沒有截止日（富邦會寫「無需繳款」，別處的日期不能當截止日）
   return r;
 }
 
